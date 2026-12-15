@@ -1272,3 +1272,179 @@ describe("labels and titles", () => {
     );
   });
 });
+
+describe("run configuration", () => {
+  const open = (count = 20, diagnostic: object = { state: "ready" }) => {
+    data.scenes[0].images = Array.from({ length: count }, (_, i) => ({
+      id: String(i + 1).padStart(32, "0"),
+      name: `shot-${i + 1}.jpg`,
+      width: 80,
+      height: 60,
+      bytes: 1,
+    }));
+    data.diagnostic = { verified: true, checks: [], ...diagnostic };
+    history.replaceState(null, "", `/#/scenes/${sceneId}`);
+    return render(<App />);
+  };
+  const preset = (name: RegExp) => screen.getByRole("button", { name });
+  const stepsField = () => screen.getByLabelText("Training steps");
+  const setSteps = (value: string) =>
+    fireEvent.change(stepsField(), { target: { value } });
+  const startButton = () =>
+    screen.getByRole("button", { name: "Start reconstruction" });
+  const readiness = () =>
+    screen.getByRole("region", { name: "Start readiness" });
+  const loaded = () => screen.findByLabelText("Training steps");
+
+  it("shows Custom for other step counts and returns to presets", async () => {
+    open();
+    await loaded();
+    expect(preset(/Quick preview/)).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Custom")).toBeNull();
+    setSteps("4321");
+    expect(preset(/Quick preview/)).toHaveAttribute("aria-pressed", "false");
+    expect(preset(/Detailed run/)).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("4,321 steps · set by you")).toBeVisible();
+    fireEvent.click(preset(/Detailed run/));
+    expect(stepsField()).toHaveValue(30000);
+    expect(screen.queryByText("Custom")).toBeNull();
+    setSteps("7000");
+    expect(preset(/Quick preview/)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("keeps the preset when only other settings change", async () => {
+    open();
+    await loaded();
+    fireEvent.change(screen.getByLabelText("Maximum working image edge"), {
+      target: { value: "2400" },
+    });
+    fireEvent.change(screen.getByLabelText("Photo matching"), {
+      target: { value: "sequential" },
+    });
+    fireEvent.change(screen.getByLabelText("Camera calibration"), {
+      target: { value: "per-image" },
+    });
+    expect(preset(/Quick preview/)).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Selected settings")).toHaveTextContent(
+      "7,000 steps · 2400 px · Capture order · Camera per photo",
+    );
+    expect(screen.getByLabelText("Photo matching")).toHaveAccessibleDescription(
+      /filename order/,
+    );
+  });
+
+  it("submits custom settings labelled as custom and keeps the draft", async () => {
+    const base = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (path, body: any, method) => {
+      if (path === `/scenes/${sceneId}/runs`)
+        throw new Error("Not started in this test.");
+      return base(path, body, method);
+    });
+    const view = open();
+    await loaded();
+    setSteps("4321");
+    view.unmount();
+    render(<App />);
+    await loaded();
+    expect(stepsField()).toHaveValue(4321);
+    expect(screen.getByText("Custom")).toBeVisible();
+    fireEvent.click(startButton());
+    await waitFor(() =>
+      expect(
+        mockApi.mock.calls.find(
+          ([path]) => path === `/scenes/${sceneId}/runs`,
+        )?.[1],
+      ).toMatchObject({ preset: "custom", steps: 4321, max_size: 1600 }),
+    );
+  });
+
+  it.each(["", "99", "100001", "150.5"])(
+    "blocks an invalid step count: %s",
+    async (value) => {
+      open();
+      await loaded();
+      setSteps(value);
+      expect(stepsField()).toHaveAttribute("aria-invalid", "true");
+      expect(readiness()).toHaveTextContent("from 100 to 100,000");
+      expect(startButton()).toBeDisabled();
+      setSteps("100");
+      expect(startButton()).toBeEnabled();
+    },
+  );
+
+  it.each([
+    [8, { state: "ready" }, "This scene has 8."],
+    [
+      20,
+      {
+        state: "setup",
+        verified: false,
+        checks: [{ id: "colmap", name: "COLMAP", state: "missing" }],
+      },
+      "Set up the reconstruction tools: COLMAP.",
+    ],
+    [20, { state: "verify", verified: false }, "Verify your GPU"],
+    [20, { state: "unsupported", verified: false }, "no supported GPU route"],
+    [501, { state: "ready" }, "up to 500 photos"],
+  ])("explains what blocks starting: %#", async (count, diagnostic, text) => {
+    open(count, diagnostic);
+    await loaded();
+    expect(readiness()).toHaveTextContent("Before you can start");
+    expect(readiness()).toHaveTextContent(text);
+    expect(startButton()).toBeDisabled();
+    expect(startButton()).toHaveAttribute("aria-describedby", "run-readiness");
+  });
+
+  it("counts the selection and confirms when ready", async () => {
+    open(12);
+    await loaded();
+    expect(readiness()).toHaveTextContent("Ready to start with 12 photos");
+    expect(startButton()).toBeEnabled();
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    expect(readiness()).toHaveTextContent("11 photos selected.");
+    expect(startButton()).toBeDisabled();
+  });
+
+  it("opens setup and keeps the draft on the way back", async () => {
+    open(20, { state: "verify", verified: false });
+    await loaded();
+    setSteps("4321");
+    fireEvent.click(screen.getByRole("button", { name: "Check my setup" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open computer settings" }),
+    );
+    await waitFor(() => expect(location.hash).toBe("#/hardware"));
+    window.location.hash = `#/scenes/${sceneId}`;
+    await loaded();
+    expect(stepsField()).toHaveValue(4321);
+    expect(mockApi).not.toHaveBeenCalledWith(
+      "/diagnostics?verify=true",
+      expect.anything(),
+    );
+  });
+
+  it("separates space problems from space warnings", async () => {
+    let free = 2 * 1024 ** 3;
+    const base = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (path, body: any, method) =>
+      path.endsWith("/estimate")
+        ? {
+            working_low_bytes: 1024 ** 3,
+            working_high_bytes: 3 * 1024 ** 3,
+            free_bytes: free,
+          }
+        : base(path, body, method),
+    );
+    const view = open();
+    expect(await screen.findByText(/below the upper estimate/)).toBeVisible();
+    expect(startButton()).toBeEnabled();
+    view.unmount();
+    free = 1024;
+    render(<App />);
+    expect(await screen.findByText(/Not enough free space/)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Choose another drive" }),
+    ).toHaveAttribute("href", "#/storage");
+    expect(startButton()).toBeDisabled();
+  });
+});

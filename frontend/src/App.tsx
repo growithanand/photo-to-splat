@@ -45,6 +45,9 @@ import { getActivity, type Activity } from "./activity";
 import { SetupContent } from "./SetupPanel";
 import { CompletedResults } from "./CompletedResults";
 import { ImportStatus } from "./ImportStatus";
+import { RunConfig, type Settings } from "./RunConfig";
+import { startBlockers } from "./readiness";
+import { presetFor } from "./runOptions";
 import { plural } from "./labels";
 import { PhotoCollection, RunHistory, sceneSummary } from "./SceneSections";
 
@@ -1286,12 +1289,18 @@ function SceneView({
   const known = useRef(new Set<string>(draft.known));
   const importingAnywhere = importTask?.status === "running";
   const uploading = importingAnywhere && importTask.sceneId === scene.id;
-  const [preset, setPreset] = useState(draft.preset);
   const [steps, setSteps] = useState(draft.steps);
   const [maxSize, setMaxSize] = useState(draft.maxSize);
   const [matching, setMatching] = useState(draft.matching);
   const [cameraMode, setCameraMode] = useState(draft.cameraMode);
   const [space, setSpace] = useState<any>(null);
+  const preset = presetFor(steps);
+  const changeSettings = (change: Partial<Settings>) => {
+    if (change.steps !== undefined) setSteps(change.steps);
+    if (change.maxSize !== undefined) setMaxSize(change.maxSize);
+    if (change.matching !== undefined) setMatching(change.matching);
+    if (change.cameraMode !== undefined) setCameraMode(change.cameraMode);
+  };
   const folder = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -1346,8 +1355,18 @@ function SceneView({
       .catch(() => setSpace(null));
   }, [scene.id, scene.images.length, maxSize, selected]);
   const runs = state.runs.filter((r: Run) => r.scene_id === scene.id);
+  const blockers = startBlockers({
+    total: scene.images.length,
+    selected: selected.size,
+    steps,
+    matching,
+    diagnostic: state.diagnostic,
+    activity,
+    uploading,
+    space,
+  });
   const start = async () => {
-    if (acting || starting.current || activity) return;
+    if (acting || starting.current || activity || blockers.length) return;
     starting.current = true;
     setStartPending(true);
     try {
@@ -1451,167 +1470,19 @@ function SceneView({
             importActions={importActions}
           />
         </div>
-        <aside className="run-config card">
-          <h3 id="run-settings-title" tabIndex={-1}>
-            New reconstruction
-          </h3>
-          <p className="muted">
-            Choose a training budget. Each attempt is saved as a separate run.
-          </p>
-          <div className="preset-grid">
-            {[
-              {
-                id: "quick",
-                title: "Quick preview",
-                text: "7,000 steps · a first look",
-                steps: 7000,
-              },
-              {
-                id: "balanced",
-                title: "Detailed run",
-                text: "30,000 steps · more refinement",
-                steps: 30000,
-              },
-            ].map((p) => (
-              <button
-                key={p.id}
-                className={cn("preset", preset === p.id && "preset-selected")}
-                onClick={() => {
-                  setPreset(p.id);
-                  setSteps(p.steps);
-                }}
-              >
-                <span>
-                  <strong>{p.title}</strong>
-                  <small>{p.text}</small>
-                </span>
-                {preset === p.id && <CheckCircle2 size={17} />}
-              </button>
-            ))}
-          </div>
-          <details>
-            <summary>
-              <Settings2 size={15} />
-              Advanced settings
-            </summary>
-            <label className="field-label">
-              Training steps
-              <input
-                type="number"
-                min={100}
-                max={100000}
-                value={steps}
-                onChange={(e) => setSteps(+e.target.value)}
-              />
-            </label>
-            <label className="field-label">
-              Maximum working image edge
-              <select
-                value={maxSize}
-                onChange={(e) => setMaxSize(+e.target.value)}
-              >
-                <option value={800}>800 px · lighter</option>
-                <option value={1600}>1600 px · standard</option>
-                <option value={2400}>2400 px · more memory</option>
-              </select>
-            </label>
-            <label className="field-label">
-              Photo matching
-              <select
-                value={matching}
-                onChange={(e) => setMatching(e.target.value)}
-              >
-                <option value="exhaustive">
-                  All pairs · small collections
-                </option>
-                <option value="sequential">
-                  Capture order · larger collections
-                </option>
-              </select>
-            </label>
-            <label className="field-label">
-              Camera calibration
-              <select
-                value={cameraMode}
-                onChange={(e) => setCameraMode(e.target.value)}
-              >
-                <option value="auto">Automatic grouping</option>
-                <option value="shared">One lens, consistent dimensions</option>
-                <option value="per-image">Separate camera per image</option>
-              </select>
-            </label>
-            <p className="small muted">
-              Sequential matching needs capture-ordered filenames. Mixed cameras
-              can need manual calibration.
-            </p>
-          </details>
-          <div className="config-note">
-            <HardDrive size={16} />
-            <span>
-              {space ? (
-                <>
-                  <strong>
-                    {bytes(space.working_low_bytes)}–
-                    {bytes(space.working_high_bytes)}
-                  </strong>{" "}
-                  working-space estimate.
-                  <br />
-                  {bytes(space.free_bytes)} available on this volume.
-                  Tools/caches need separate space.
-                </>
-              ) : (
-                "Planning range depends on selected images and working resolution."
-              )}
-              <br />
-              Large scenes can exceed this estimate.
-            </span>
-          </div>
-          {!state.diagnostic.verified && (
-            <p className="inline-error">
-              Verify your GPU in Computer & setup before starting.
-            </p>
-          )}
-          <Button
-            disabled={
-              acting ||
-              startPending ||
-              !!activity ||
-              uploading ||
-              selected.size < 12 ||
-              !state.diagnostic.verified ||
-              state.setup.state === "running" ||
-              Object.keys(state.viewers || {}).length > 0
-            }
-            onClick={start}
-          >
-            <Play size={16} />
-            {startPending
-              ? "Starting…"
-              : activity?.kind === "reconstruction"
-                ? "Reconstruction in progress"
-                : "Start reconstruction"}
-          </Button>
-          {!state.diagnostic.verified && (
-            <Button variant="ghost" onClick={setup}>
-              Check my setup
-            </Button>
-          )}
-          <small className="muted">
-            At least 12 photos required. Existing runs are never overwritten.
-          </small>
-          <ActivityNotice activity={activity} compact />
-          {!!Object.keys(state.viewers || {}).length && (
-            <p className="inline-error">
-              Stop the open 3D viewer from its run page before starting
-              training.
-            </p>
-          )}
-          {state.setup.state === "running" && (
-            <p className="inline-error">
-              Wait for reconstruction-tool installation to finish.
-            </p>
-          )}
-        </aside>
+        <RunConfig
+          settings={{ steps, maxSize, matching, cameraMode }}
+          onChange={changeSettings}
+          selected={selected.size}
+          space={space}
+          blockers={blockers}
+          busy={acting || startPending}
+          starting={startPending}
+          running={activity?.kind === "reconstruction"}
+          notice={activity && <ActivityNotice activity={activity} compact />}
+          start={start}
+          setup={setup}
+        />
       </div>
     </>
   );

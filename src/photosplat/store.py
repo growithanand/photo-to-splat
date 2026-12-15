@@ -385,9 +385,13 @@ class Store:
             )
 
     def _create_run(self, scene_id: str, settings: dict) -> dict:
-        from .models import RunOptions
+        from .models import PRESET_STEPS, RunOptions
 
         options = RunOptions(**settings).model_dump()
+        # Record what will actually train, whatever label the caller sent.
+        options["preset"] = next(
+            (name for name, steps in PRESET_STEPS.items() if steps == options["steps"]), "custom"
+        )
         scene = self.get("scenes", scene_id)
         image_ids = options.pop("image_ids")
         selected = set([i["id"] for i in scene["images"]] if image_ids is None else image_ids)

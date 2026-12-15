@@ -7,8 +7,12 @@ class SceneRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 
+# Presets set the training steps only. "custom" is any other step count.
+PRESET_STEPS = {"quick": 7000, "balanced": 30000}
+
+
 class RunOptions(BaseModel):
-    preset: Literal["quick", "balanced"] = "quick"
+    preset: Literal["quick", "balanced", "custom"] = "quick"
     steps: int = Field(default=7000, ge=100, le=100000)
     max_size: int = Field(default=1600, ge=400, le=3200)
     matching: Literal["exhaustive", "sequential"] = "exhaustive"

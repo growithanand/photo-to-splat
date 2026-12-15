@@ -1,4 +1,5 @@
 import type { Scene } from "./api";
+import { presetFor, validSteps } from "./runOptions";
 
 type Draft = {
   selected: string[];
@@ -29,18 +30,12 @@ export function readDraft(workspace: string, scene: Scene): Draft {
     );
     if (!saved || !Array.isArray(saved.selected) || !Array.isArray(saved.known))
       return defaults;
+    const steps = validSteps(saved.steps) ? saved.steps : defaults.steps;
     return {
       selected: saved.selected.filter((id: string) => ids.includes(id)),
       known: saved.known.filter((id: string) => ids.includes(id)),
-      preset: ["quick", "balanced"].includes(saved.preset)
-        ? saved.preset
-        : defaults.preset,
-      steps:
-        Number.isInteger(saved.steps) &&
-        saved.steps >= 100 &&
-        saved.steps <= 100000
-          ? saved.steps
-          : defaults.steps,
+      preset: presetFor(steps),
+      steps,
       maxSize: [800, 1600, 2400].includes(saved.maxSize)
         ? saved.maxSize
         : defaults.maxSize,
