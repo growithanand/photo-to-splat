@@ -12,6 +12,7 @@ import {
 import { type Scene, type Run } from "./api";
 import { sceneLink } from "./navigation";
 import { Button, cn } from "./components/ui";
+import { plural } from "./labels";
 
 export const active = (run: Run) => ["queued", "running"].includes(run.status);
 export const statusLabel: Record<string, string> = {
@@ -275,7 +276,7 @@ export function TrashView({
                 <div>
                   <h3>{scene.name}</h3>
                   <p>
-                    {scene.images.length} photos · Deleted{" "}
+                    {plural(scene.images.length, "photo")} · Deleted{" "}
                     {new Date(scene.deleted_at!).toLocaleString()}
                   </p>
                   {scene.purging && (

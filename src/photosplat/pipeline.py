@@ -37,13 +37,26 @@ def fingerprint(run):
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
+# CSI (colour, cursor movement), OSC (titles, links) and short escape sequences.
+CONTROL_SEQUENCE = re.compile(
+    rb"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Za-z]|[=>78cDEHM])"
+)
+
+
 def tail(path: Path, limit=16000):
     if not path.exists():
         return ""
     with path.open("rb") as stream:
-        stream.seek(max(0, path.stat().st_size - limit))
-        text = stream.read().decode("utf-8", errors="replace")
-    return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", text)
+        start = max(0, path.stat().st_size - limit)
+        # Read a little earlier so a sequence cut by the limit can be recognised.
+        lead = min(start, 64)
+        stream.seek(start - lead)
+        data = stream.read()
+    for match in CONTROL_SEQUENCE.finditer(data):
+        if match.start() >= lead:
+            break
+        lead = max(lead, match.end())
+    return CONTROL_SEQUENCE.sub(b"", data[lead:]).decode("utf-8", errors="replace")
 
 
 def terminate(process):

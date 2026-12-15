@@ -12,12 +12,11 @@ import type { Run, Scene } from "./api";
 import { Button, cn } from "./components/ui";
 import { active, statusLabel } from "./SceneLibrary";
 
+import { plural } from "./labels";
+
 // 12 fills complete rows at six, four and three columns.
 export const PHOTO_PREVIEW = 12;
 const RUN_PREVIEW = 3;
-
-const plural = (count: number, word: string) =>
-  `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
 
 export function sceneSummary(scene: Scene, runs: Run[]) {
   const completed = runs.filter((run) => run.status === "complete").length;

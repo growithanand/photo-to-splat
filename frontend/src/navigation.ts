@@ -41,6 +41,30 @@ export const sceneLink = (id: string) => `#/scenes/${id}`;
 export const runLink = (sceneId: string, runId: string) =>
   `${sceneLink(sceneId)}/runs/${runId}`;
 
+const titles: Record<Page, string> = {
+  overview: "Overview",
+  scenes: "My Scenes",
+  hardware: "Computer & Setup",
+  storage: "Storage",
+  help: "How It Works",
+  trash: "Trash",
+  missing: "Page Not Found",
+};
+
+// Browser titles name the kind of page only, never a scene name or a path.
+export function pageTitle(route: Route, missing: boolean, complete: boolean) {
+  const name = missing
+    ? titles.missing
+    : route.runId
+      ? complete
+        ? "Reconstruction Results"
+        : "Reconstruction Run"
+      : route.sceneId
+        ? "Scene Workspace"
+        : titles[route.page];
+  return `${name} — Photo to Splat`;
+}
+
 export function useRoute() {
   const [route, setRoute] = useState(() => readRoute(window.location.hash));
   useEffect(() => {

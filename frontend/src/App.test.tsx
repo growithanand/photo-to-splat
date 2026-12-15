@@ -12,7 +12,8 @@ import {
 import "@testing-library/jest-dom/vitest";
 import { api } from "./api";
 import { App } from "./App";
-import { readRoute, runLink } from "./navigation";
+import { pageTitle, readRoute, runLink } from "./navigation";
+import { plural } from "./labels";
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -339,7 +340,7 @@ it("keeps importing while the user returns to the scene library", async () => {
     name: "My scenes",
   });
   release();
-  await screen.findByText(/Import checked: 16\/16 files/);
+  await screen.findByText(/Import complete: 16\/16 files imported/);
   expect(requests).toBe(2);
   expect(data.scenes[0].images).toHaveLength(16);
 });
@@ -1138,5 +1139,136 @@ describe("scene workspace", () => {
     expect(history_().getByText("Cancelled")).toBeVisible();
     fireEvent.click(history_().getByRole("button", { name: /View results/ }));
     expect(location.hash).toBe(runLink(sceneId, run(1, "complete").id));
+  });
+});
+
+describe("import feedback", () => {
+  const importFiles = async (respond: () => unknown) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => respond()),
+    );
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Import individual photos"), {
+      target: { files: [new File(["a"], "a.jpg"), new File(["b"], "b.jpg")] },
+    });
+  };
+  const reply = (imported: number, errors: string[]) => () => ({
+    ok: true,
+    json: async () => ({ imported: Array(imported).fill({}), errors }),
+  });
+  beforeEach(() => history.replaceState(null, "", `/#/scenes/${sceneId}`));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [reply(2, []), "Import complete: 2/2 files imported", "import-success"],
+    [
+      reply(1, ["b.jpg: damaged."]),
+      "Import partly complete: 1/2 files imported",
+      "import-warning",
+    ],
+    [
+      reply(0, ["a.jpg: damaged.", "b.jpg: damaged."]),
+      "Import failed: 0/2 files imported",
+      "import-error",
+    ],
+  ])("labels the outcome: %#", async (respond, title, tone) => {
+    await importFiles(respond);
+    const banner = (await screen.findByText(title)).closest("[role=status]");
+    expect(banner).toHaveClass(tone);
+  });
+
+  it("counts one problem file in the singular", async () => {
+    await importFiles(reply(1, ["b.jpg: damaged."]));
+    expect(await screen.findByText("1 file needs attention")).toBeVisible();
+  });
+
+  it.each([
+    [
+      () => {
+        throw new TypeError("Failed to fetch");
+      },
+      /Cannot reach the local app/,
+    ],
+    [
+      () => ({
+        ok: false,
+        json: async () => {
+          throw new SyntaxError("Unexpected token I");
+        },
+      }),
+      /could not process these files/,
+    ],
+  ])("replaces raw request errors: %#", async (respond, message) => {
+    await importFiles(respond);
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.getByText("Import failed: 0/2 files imported")).toBeVisible();
+    expect(screen.queryByText(/Failed to fetch|Unexpected token/)).toBeNull();
+    expect(screen.queryByText(/needs? attention/)).toBeNull();
+  });
+});
+
+describe("labels and titles", () => {
+  it("pluralizes zero, one and several", () => {
+    expect([0, 1, 2].map((n) => plural(n, "saved run"))).toEqual([
+      "0 saved runs",
+      "1 saved run",
+      "2 saved runs",
+    ]);
+  });
+
+  it("uses singular labels in the delete dialog", async () => {
+    data.scenes[0].images = [{ id: "1".repeat(32), name: "one.jpg" }];
+    data.runs = [
+      {
+        id: runId,
+        scene_id: sceneId,
+        status: "complete",
+        stage: "complete",
+        completed: [],
+        created: "2026-01-01T00:00:00Z",
+        settings: { steps: 7000, max_size: 1600 },
+      },
+    ];
+    history.replaceState(null, "", `/#/scenes/${sceneId}`);
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete scene" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "1 imported photo · 1 saved run",
+    );
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("1 saved runs");
+  });
+
+  it("titles each kind of page without naming the scene", async () => {
+    history.replaceState(null, "", "/#/overview");
+    render(<App />);
+    for (const [hash, name] of [
+      ["#/overview", "Overview"],
+      ["#/scenes", "My Scenes"],
+      [`#/scenes/${sceneId}`, "Scene Workspace"],
+      ["#/hardware", "Computer & Setup"],
+      ["#/storage", "Storage"],
+      ["#/trash", "Trash"],
+      ["#/help", "How It Works"],
+      [`#/scenes/${"f".repeat(32)}`, "Page Not Found"],
+    ]) {
+      window.location.hash = hash;
+      await waitFor(() =>
+        expect(document.title).toBe(`${name} — Photo to Splat`),
+      );
+      expect(document.title).not.toContain("Vase");
+    }
+  });
+
+  it("separates finished results from other run pages", () => {
+    const route = readRoute(runLink(sceneId, runId));
+    expect(pageTitle(route, false, true)).toBe(
+      "Reconstruction Results — Photo to Splat",
+    );
+    expect(pageTitle(route, false, false)).toBe(
+      "Reconstruction Run — Photo to Splat",
+    );
   });
 });

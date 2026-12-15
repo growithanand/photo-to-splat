@@ -710,12 +710,23 @@ main {
   font-size: 0.9375rem;
 }
 .alert-success,
-.import-status {
+.import-success {
   background: #182f2a;
   color: #b2e4ce;
   border-color: #345a4d;
 }
+.import-progress {
+  background: #1b2536;
+  color: #cdd8ee;
+  border-color: #3b4a68;
+}
+.import-warning {
+  background: #33291b;
+  color: #f0d39b;
+  border-color: #6a5530;
+}
 .alert-error,
+.import-error,
 .error-detail {
   background: #352329;
   color: #f4b6af;

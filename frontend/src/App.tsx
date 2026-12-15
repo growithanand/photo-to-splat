@@ -38,12 +38,14 @@ import "./style.css";
 import "./refinements.css";
 import "./workspace.css";
 import "./studio.css";
-import { useRoute, sceneLink, runLink } from "./navigation";
+import { useRoute, sceneLink, runLink, pageTitle } from "./navigation";
 import { SceneLibrary, TrashView, active, statusLabel } from "./SceneLibrary";
 import { readDraft, saveDraft } from "./drafts";
 import { getActivity, type Activity } from "./activity";
 import { SetupContent } from "./SetupPanel";
 import { CompletedResults } from "./CompletedResults";
+import { ImportStatus } from "./ImportStatus";
+import { plural } from "./labels";
 import { PhotoCollection, RunHistory, sceneSummary } from "./SceneSections";
 
 export function App() {
@@ -114,6 +116,14 @@ export function App() {
   );
   const missing =
     page === "missing" || (!!sceneId && !scene) || (!!runId && !currentRun);
+  const title = pageTitle(
+    route,
+    !!state && missing,
+    currentRun?.status === "complete",
+  );
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
   const activity = getActivity(state);
   const backgroundActive =
     !!state?.background &&
@@ -273,8 +283,10 @@ export function App() {
       name: item.name,
       total: selected.length,
       done: 0,
+      imported: 0,
       status: "running",
       errors: [] as string[],
+      failure: "",
     };
     setImportTask({ ...task });
     try {
@@ -287,22 +299,25 @@ export function App() {
           method: "POST",
           body,
         });
-        const result = await response.json();
-        if (!response.ok)
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result)
           throw new Error(
-            result.detail || "Import failed. Retry the remaining files.",
+            typeof result?.detail === "string"
+              ? result.detail
+              : "The app could not process these files. Check its terminal, then retry.",
           );
+        task.imported += result.imported.length;
         task.errors.push(...result.errors);
         task.done = Math.min(i + 8, selected.length);
         setImportTask({ ...task });
         await refresh();
       }
     } catch (error) {
-      task.errors.push(
-        error instanceof Error
+      // fetch rejects with a TypeError when the app cannot be reached.
+      task.failure =
+        error instanceof Error && !(error instanceof TypeError)
           ? error.message
-          : "Import interrupted. Check that the local app is still running.",
-      );
+          : "Cannot reach the local app. Keep its terminal running, then retry.";
     } finally {
       task.status = "finished";
       setImportTask({ ...task });
@@ -539,49 +554,15 @@ export function App() {
             </div>
           )}
           {importTask && (
-            <div role="status" className="alert import-status">
-              <Upload size={18} />
-              <span>
-                <strong>
-                  {importing ? "Importing" : "Import checked"}:{" "}
-                  {importTask.done}/{importTask.total} files
-                </strong>{" "}
-                ·{" "}
-                <a href={sceneLink(importTask.sceneId)}>
-                  {state?.scenes.find((s) => s.id === importTask.sceneId)
-                    ?.name || importTask.name}
-                </a>
-                {importing && (
-                  <small>
-                    {" "}
-                    You can change pages. Keep this browser tab and the app
-                    terminal open.
-                  </small>
-                )}
-                {!!importTask.errors.length && (
-                  <details>
-                    <summary>
-                      {importTask.errors.length} files need attention
-                    </summary>
-                    <ul>
-                      {importTask.errors.map(
-                        (message: string, index: number) => (
-                          <li key={index}>{message}</li>
-                        ),
-                      )}
-                    </ul>
-                  </details>
-                )}
-              </span>
-              {!importing && (
-                <button
-                  aria-label="Dismiss import status"
-                  onClick={() => setImportTask(null)}
-                >
-                  <X size={17} />
-                </button>
-              )}
-            </div>
+            <ImportStatus
+              task={importTask}
+              running={importing}
+              name={
+                state?.scenes.find((s) => s.id === importTask.sceneId)?.name ||
+                importTask.name
+              }
+              dismiss={() => setImportTask(null)}
+            />
           )}
           {!state ? (
             <div className="loading-page">
@@ -892,10 +873,13 @@ export function App() {
             <div className="delete-summary">
               <strong>{management?.scene.name}</strong>
               <p>
-                {management?.scene.images.length} imported photos ·{" "}
-                {state?.runs.filter((r) => r.scene_id === management?.scene.id)
-                  .length || 0}{" "}
-                saved runs
+                {plural(management?.scene.images.length || 0, "imported photo")}{" "}
+                ·{" "}
+                {plural(
+                  state?.runs.filter((r) => r.scene_id === management?.scene.id)
+                    .length || 0,
+                  "saved run",
+                )}
               </p>
               <p>
                 Your source photos stay in their original folder. Trash retains
@@ -948,7 +932,8 @@ export function App() {
               <li key={scene.id}>
                 <strong>{scene.name}</strong>
                 <span>
-                  {scene.images.length} imported photos and any saved runs
+                  {plural(scene.images.length, "imported photo")} and any saved
+                  runs
                 </span>
               </li>
             ))}

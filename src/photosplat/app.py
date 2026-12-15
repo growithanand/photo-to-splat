@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import socket
@@ -24,6 +25,8 @@ from .models import RunOptions, RuntimeOptions, SceneRequest
 from .pipeline import LABELS, STAGES, Queue, tail, terminate
 from .runtime import Runtime
 from .store import RunConflictError, SceneBusyError, Store, now, read, valid_id, write
+
+logger = logging.getLogger(__name__)
 
 
 class StorageRequest(BaseModel):
@@ -635,6 +638,13 @@ def create_app(home: Path | None = None, worker=True):
                     imported.append(import_image(store, scene_id, file.filename or "photo.jpg", payload))
                 except ValueError as exc:
                     errors.append(str(exc))
+                except OSError:
+                    logger.exception("Could not save an imported photo.")
+                    name = Path((file.filename or "photo.jpg").replace("\\", "/")).name
+                    errors.append(
+                        f"{name}: could not be saved to the workspace. "
+                        "Check free space and folder permissions."
+                    )
                 finally:
                     await file.close()
             return {"imported": imported, "errors": errors}
