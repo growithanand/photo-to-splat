@@ -975,3 +975,168 @@ describe("run results", () => {
     },
   );
 });
+
+describe("scene workspace", () => {
+  const photos = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: String(i + 1).padStart(32, "0"),
+      name: `shot-${i + 1}.jpg`,
+      width: 80,
+      height: 60,
+      bytes: 1,
+    }));
+  const run = (index: number, status: string) => ({
+    id: String(index).padStart(32, "f"),
+    scene_id: sceneId,
+    scene_name: "Vase",
+    status,
+    stage: status === "complete" ? "complete" : "train",
+    completed: [],
+    created: `2026-01-0${index}T00:00:00Z`,
+    settings: { steps: index * 1000, max_size: 1600 },
+  });
+  const open = (count: number) => {
+    data.scenes[0].images = photos(count);
+    history.replaceState(null, "", `/#/scenes/${sceneId}`);
+    return render(<App />);
+  };
+  const boxes = () => screen.queryAllByRole("checkbox");
+  const startButton = () =>
+    screen.getByRole("button", { name: "Start reconstruction" });
+  const history_ = () =>
+    within(screen.getByRole("region", { name: /Run history/ }));
+
+  it("offers both import actions for an empty collection", async () => {
+    open(0);
+    await screen.findByRole("heading", { name: "Bring your photos together." });
+    for (const name of ["Select photo folder", "Select photos"])
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    expect(screen.getByLabelText("Import photo folder")).toBeInTheDocument();
+    expect(boxes()).toHaveLength(0);
+    expect(
+      screen.queryByRole("button", { name: /Show all/ }),
+    ).not.toBeInTheDocument();
+    expect(startButton()).toBeDisabled();
+    expect(screen.getByText("0 photos · 0 reconstruction runs")).toBeVisible();
+  });
+
+  it.each([5, 12])("shows all %i photos without a toggle", async (count) => {
+    open(count);
+    await screen.findByRole("button", { name: "Select photos" });
+    expect(boxes()).toHaveLength(count);
+    expect(
+      screen.getByText(new RegExp(`Showing ${count} of ${count} photos`)),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Show all/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("previews a large collection and expands and collapses it", async () => {
+    open(131);
+    const show = await screen.findByRole("button", {
+      name: "Show all 131 photos",
+    });
+    expect(boxes()).toHaveLength(12);
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.getByText(
+        /131 selected for the next run\. Showing 12 of 131 photos; 119 selected not shown here/,
+      ),
+    ).toBeVisible();
+    fireEvent.click(show);
+    expect(boxes()).toHaveLength(131);
+    expect(screen.getByText(/Showing 131 of 131 photos\./)).toBeVisible();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Show fewer photos" })[1],
+    );
+    expect(boxes()).toHaveLength(12);
+  });
+
+  it("sends hidden selected photos and settings to reconstruction", async () => {
+    data.diagnostic.verified = true;
+    const base = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (path, body: any, method) => {
+      if (path === `/scenes/${sceneId}/runs`) {
+        data.runs = [{ ...run(1, "queued"), id: runId }];
+        return data.runs[0];
+      }
+      return base(path, body, method);
+    });
+    open(131);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show all 131 photos" }),
+    );
+    fireEvent.click(boxes()[130]);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Show fewer photos" })[0],
+    );
+    fireEvent.click(boxes()[0]);
+    expect(screen.getByText(/129 selected for the next run/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Detailed run/ }));
+    fireEvent.click(startButton());
+    await waitFor(() => expect(location.hash).toContain(runId));
+    const sent = mockApi.mock.calls.find(
+      ([path]) => path === `/scenes/${sceneId}/runs`,
+    )![1] as any;
+    expect(sent).toMatchObject({
+      preset: "balanced",
+      steps: 30000,
+      max_size: 1600,
+      matching: "exhaustive",
+      camera_mode: "auto",
+    });
+    expect(sent.image_ids).toEqual(
+      photos(130)
+        .slice(1)
+        .map((photo) => photo.id),
+    );
+  });
+
+  it("keeps the readiness rules for starting", async () => {
+    data.diagnostic.verified = true;
+    open(20);
+    await screen.findByRole("button", { name: "Show all 20 photos" });
+    expect(startButton()).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
+    expect(boxes().some((box) => (box as HTMLInputElement).checked)).toBe(
+      false,
+    );
+    expect(startButton()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
+    expect(startButton()).toBeEnabled();
+  });
+
+  it("distinguishes run states and opens a completed result", async () => {
+    data.runs = [
+      run(5, "running"),
+      run(4, "failed"),
+      run(3, "interrupted"),
+      run(2, "cancelled"),
+      run(1, "complete"),
+    ];
+    open(131);
+    await screen.findByRole("button", { name: "Show all 5 runs" });
+    // The newest three, plus the older completed run.
+    const rows = () => history_().getAllByRole("button", { name: /steps/ });
+    expect(rows()).toHaveLength(4);
+    for (const label of [
+      "Reconstructing",
+      "Needs attention",
+      "Stopped · resumable",
+      "Ready to explore",
+    ])
+      expect(history_().getByText(label)).toBeVisible();
+    expect(rows().map((row) => row.className)).toEqual([
+      "run-row run-running",
+      "run-row run-failed",
+      "run-row run-interrupted",
+      "run-row run-complete",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 5 runs" }));
+    expect(rows()).toHaveLength(5);
+    expect(history_().getByText("Cancelled")).toBeVisible();
+    fireEvent.click(history_().getByRole("button", { name: /View results/ }));
+    expect(location.hash).toBe(runLink(sceneId, run(1, "complete").id));
+  });
+});

@@ -44,6 +44,7 @@ import { readDraft, saveDraft } from "./drafts";
 import { getActivity, type Activity } from "./activity";
 import { SetupContent } from "./SetupPanel";
 import { CompletedResults } from "./CompletedResults";
+import { PhotoCollection, RunHistory, sceneSummary } from "./SceneSections";
 
 export function App() {
   const [state, setState] = useState<State | null>(null);
@@ -1372,6 +1373,25 @@ function SceneView({
       setStartPending(false);
     }
   };
+  const importActions = (
+    <>
+      <Button
+        onClick={() => folder.current?.click()}
+        disabled={importingAnywhere}
+      >
+        <Folder size={17} />
+        {uploading ? "Importing…" : "Select photo folder"}
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => files.current?.click()}
+        disabled={importingAnywhere}
+      >
+        <Upload size={16} />
+        Select photos
+      </Button>
+    </>
+  );
   return (
     <>
       <div className="scene-heading-actions">
@@ -1403,133 +1423,53 @@ function SceneView({
       <PageTitle
         eyebrow="SCENE WORKSPACE"
         title={scene.name}
-        text="One capture, many possibilities. New runs preserve all your previous results."
+        text={sceneSummary(scene, runs)}
       />
-      <section className="import-card card">
-        <span className="icon-box">
-          <FolderOpen size={24} />
-        </span>
-        <div>
-          <h3>Bring your photos together.</h3>
-          <p>
-            Select a folder, or choose individual photos of this same scene. We
-            import local copies and leave your originals alone.
-          </p>
+      <Button
+        className="settings-jump"
+        variant="outline"
+        size="small"
+        onClick={() => {
+          const title = document.getElementById("run-settings-title");
+          title?.scrollIntoView?.({ block: "start" });
+          title?.focus({ preventScroll: true });
+        }}
+      >
+        <Settings2 size={15} />
+        Go to run settings
+      </Button>
+      <input
+        className="sr-only"
+        ref={folder}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "" } as any)}
+        aria-label="Import photo folder"
+        onChange={upload}
+      />
+      <input
+        className="sr-only"
+        ref={files}
+        type="file"
+        multiple
+        accept="image/jpeg,image/png,image/tiff,image/webp"
+        aria-label="Import individual photos"
+        onChange={upload}
+      />
+      <div className="scene-layout scene-workspace">
+        <div className="scene-main">
+          <RunHistory runs={runs} openRun={openRun} />
+          <PhotoCollection
+            scene={scene}
+            selected={selected}
+            onSelect={setSelected}
+            importActions={importActions}
+          />
         </div>
-        <div className="import-buttons">
-          <Button
-            onClick={() => folder.current?.click()}
-            disabled={importingAnywhere}
-          >
-            <Folder size={17} />
-            {uploading ? "Importing…" : "Select photo folder"}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => files.current?.click()}
-            disabled={importingAnywhere}
-          >
-            <Upload size={16} />
-            Select photos
-          </Button>
-        </div>
-        <input
-          className="sr-only"
-          ref={folder}
-          type="file"
-          multiple
-          {...({ webkitdirectory: "" } as any)}
-          aria-label="Import photo folder"
-          onChange={upload}
-        />
-        <input
-          className="sr-only"
-          ref={files}
-          type="file"
-          multiple
-          accept="image/jpeg,image/png,image/tiff,image/webp"
-          aria-label="Import individual photos"
-          onChange={upload}
-        />
-      </section>
-      <div className="scene-layout">
-        <section>
-          <div className="section-heading">
-            <div>
-              <h2>
-                Photo collection{" "}
-                <span className="count-chip">{scene.images.length}</span>
-              </h2>
-              <p>
-                {selected.size} selected for the next run. Uncheck photos to
-                exclude them.
-              </p>
-            </div>
-            <div className="button-row">
-              <Button
-                variant="ghost"
-                size="small"
-                disabled={!selected.size}
-                onClick={() => setSelected(new Set())}
-              >
-                Deselect all
-              </Button>
-              <Button
-                variant="ghost"
-                size="small"
-                onClick={() =>
-                  setSelected(new Set(scene.images.map((i: any) => i.id)))
-                }
-              >
-                Select all
-              </Button>
-            </div>
-          </div>
-          {scene.images.length ? (
-            <div className="photo-grid">
-              {scene.images.map((photo: any) => (
-                <label
-                  className={cn(
-                    "photo-tile",
-                    selected.has(photo.id) && "photo-selected",
-                  )}
-                  key={photo.id}
-                >
-                  <img
-                    loading="lazy"
-                    src={`/api/scenes/${scene.id}/thumb/${photo.id}`}
-                    alt={photo.name}
-                  />
-                  <input
-                    type="checkbox"
-                    checked={selected.has(photo.id)}
-                    onChange={(e) =>
-                      setSelected((previous) => {
-                        const next = new Set(previous);
-                        if (e.target.checked) next.add(photo.id);
-                        else next.delete(photo.id);
-                        return next;
-                      })
-                    }
-                  />
-                  <span>{photo.name}</span>
-                </label>
-              ))}
-            </div>
-          ) : (
-            <div className="empty-photos">
-              <Image size={34} />
-              <h3>Choose a capture to begin.</h3>
-              <p>
-                Around 80–200 sharp, overlapping photos make a useful first
-                experiment.
-              </p>
-            </div>
-          )}
-        </section>
         <aside className="run-config card">
-          <div className="eyebrow">MAKE A NEW RECONSTRUCTION</div>
-          <h3>Run settings</h3>
+          <h3 id="run-settings-title" tabIndex={-1}>
+            New reconstruction
+          </h3>
           <p className="muted">
             Choose a training budget. Each attempt is saved as a separate run.
           </p>
@@ -1688,51 +1628,6 @@ function SceneView({
           )}
         </aside>
       </div>
-      <section className="library">
-        <div className="section-heading">
-          <div>
-            <h2>Run history</h2>
-            <p>Each attempt keeps its own inputs, settings, and checkpoints.</p>
-          </div>
-        </div>
-        {runs.length ? (
-          <div className="run-list">
-            {runs.map((run: Run) => (
-              <button key={run.id} onClick={() => openRun(run.id)}>
-                <span className="icon-box">
-                  {run.status === "complete" ? (
-                    <Box size={20} />
-                  ) : active(run) ? (
-                    <Loader2 size={20} className="spin" />
-                  ) : (
-                    <CircleAlert size={20} />
-                  )}
-                </span>
-                <div>
-                  <strong>
-                    {run.settings.steps.toLocaleString()} steps ·{" "}
-                    {run.settings.max_size}px
-                  </strong>
-                  <small>{new Date(run.created).toLocaleString()}</small>
-                </div>
-                <span
-                  className={cn(
-                    "badge",
-                    run.status === "complete" ? "badge-green" : "badge-neutral",
-                  )}
-                >
-                  {statusLabel[run.status]}
-                </span>
-                <ChevronRight size={18} />
-              </button>
-            ))}
-          </div>
-        ) : (
-          <div className="subtle-empty">
-            Your reconstruction history will appear here.
-          </div>
-        )}
-      </section>
     </>
   );
 }
