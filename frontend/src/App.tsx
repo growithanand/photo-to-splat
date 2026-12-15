@@ -43,6 +43,7 @@ import { SceneLibrary, TrashView, active, statusLabel } from "./SceneLibrary";
 import { readDraft, saveDraft } from "./drafts";
 import { getActivity, type Activity } from "./activity";
 import { SetupContent } from "./SetupPanel";
+import { CompletedResults } from "./CompletedResults";
 
 export function App() {
   const [state, setState] = useState<State | null>(null);
@@ -1838,6 +1839,177 @@ function RunView({ id, state, act, back, acting }: any) {
   const openViewer = async () => {
     await runAction(`/runs/${id}/viewer`);
   };
+  const viewerControls = (
+    <>
+      <Button
+        onClick={openViewer}
+        disabled={acting || actionPending || !!activity || !!viewer}
+      >
+        <Box size={17} />
+        Start 3D viewer
+      </Button>
+      {viewer && (
+        <div className="viewer-link">
+          <p>Allow a few seconds for the model to load.</p>
+          <a href={viewer} target="_blank" rel="noreferrer">
+            Open interactive scene <ExternalLink size={14} />
+          </a>
+          <Button
+            size="small"
+            variant="ghost"
+            disabled={acting || actionPending}
+            onClick={() => {
+              runAction("/viewers/stop");
+            }}
+          >
+            {actionPending ? "Stopping…" : "Stop viewer"}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+  const downloadPly = run.export_ready && (
+    <Button variant="outline" asChild>
+      <a href={`/api/runs/${id}/download/splat`}>
+        <Download size={16} />
+        Download Gaussian PLY
+      </a>
+    </Button>
+  );
+  const manifestLink = (
+    <a className="text-link" href={`/api/runs/${id}/download/manifest`}>
+      Download run manifest
+    </a>
+  );
+  const stageDetails = (
+    <>
+      <div className="pipeline-stages">
+        {state.stages.map((stage: any) => {
+          const done = run.completed.includes(stage.id);
+          const current = run.stage === stage.id;
+          return (
+            <div
+              key={stage.id}
+              className={cn(
+                "pipeline-stage",
+                done && "done",
+                current && "current",
+              )}
+            >
+              <span>
+                {done ? (
+                  <Check size={16} />
+                ) : current && run.status === "running" ? (
+                  <Loader2 size={16} className="spin" />
+                ) : (
+                  <span className="stage-dot" />
+                )}
+              </span>
+              <div>
+                <strong>{stage.label}</strong>
+                {current && run.status === "running" && (
+                  <small>
+                    In progress · real tool output is available below
+                  </small>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {run.error && (
+        <div role="alert" className="error-detail">
+          {run.error}
+        </div>
+      )}
+      <div className="button-row">
+        {active(run) && (
+          <Button
+            variant="outline"
+            disabled={acting || actionPending || run.cancel_requested}
+            onClick={() => runAction(`/runs/${id}/stop`)}
+          >
+            <Pause size={16} />
+            {run.cancel_requested ? "Stopping…" : "Stop safely"}
+          </Button>
+        )}
+        {["failed", "interrupted", "cancelled"].includes(run.status) && (
+          <Button
+            disabled={acting || actionPending || !!activity}
+            onClick={() => runAction(`/runs/${id}/resume`)}
+          >
+            <RefreshCw size={16} />
+            Resume run
+          </Button>
+        )}
+        <Button variant="ghost" onClick={() => setShowLog(!showLog)}>
+          <Terminal size={16} />
+          {showLog ? "Hide" : "Show"} stage log
+        </Button>
+      </div>
+      {showLog && (
+        <div>
+          <label className="field-label">
+            Stage log
+            <select
+              value={
+                logStage ||
+                (run.stage === "complete"
+                  ? "train"
+                  : run.stage === "queued"
+                    ? "verify"
+                    : run.stage)
+              }
+              onChange={(event) => setLogStage(event.target.value)}
+            >
+              {state.stages.map((stage: any) => (
+                <option key={stage.id} value={stage.id}>
+                  {stage.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <pre className="log">{log || "No stage output yet."}</pre>
+        </div>
+      )}
+    </>
+  );
+  if (run.status === "complete")
+    return (
+      <>
+        <Button variant="ghost" onClick={back}>
+          Back to scene
+        </Button>
+        {loadError && (
+          <p role="alert" className="inline-error">
+            Updates paused: {loadError}
+          </p>
+        )}
+        <CompletedResults
+          id={id}
+          run={run}
+          status={statusLabel[run.status]}
+          view={render}
+          onViewChange={setRender}
+          actions={
+            <div className="run-actions">
+              {manifestLink}
+              {run.completed.includes("train") && viewerControls}
+              {downloadPly}
+            </div>
+          }
+        />
+        <section className="card pipeline-card run-technical">
+          <div className="section-heading">
+            <div>
+              <h2>Reconstruction stages</h2>
+              <p>Execution details and tool output for this run.</p>
+            </div>
+          </div>
+          {stageDetails}
+        </section>
+      </>
+    );
   return (
     <>
       <Button variant="ghost" onClick={back}>
@@ -1857,113 +2029,16 @@ function RunView({ id, state, act, back, acting }: any) {
         <section className="card pipeline-card">
           <div className="section-heading">
             <h2>{statusLabel[run.status]}</h2>
-            <span
-              className={cn(
-                "badge",
-                run.status === "complete" ? "badge-green" : "badge-neutral",
-              )}
-            >
-              {run.status}
-            </span>
+            <span className="badge badge-neutral">{run.status}</span>
           </div>
           <p className="muted">
             {run.status === "running"
               ? "You can leave this browser tab. Keep the application terminal running."
               : run.status === "queued"
                 ? "Waiting for the worker to pick up this reconstruction. Keep the app terminal running."
-                : run.status === "complete"
-                  ? "Your scene is saved. Compare a held-out view or explore it interactively."
-                  : "Completed stages and the latest checkpoint are preserved."}
+                : "Completed stages and the latest checkpoint are preserved."}
           </p>
-          <div className="pipeline-stages">
-            {state.stages.map((stage: any) => {
-              const done = run.completed.includes(stage.id);
-              const current = run.stage === stage.id;
-              return (
-                <div
-                  key={stage.id}
-                  className={cn(
-                    "pipeline-stage",
-                    done && "done",
-                    current && "current",
-                  )}
-                >
-                  <span>
-                    {done ? (
-                      <Check size={16} />
-                    ) : current && run.status === "running" ? (
-                      <Loader2 size={16} className="spin" />
-                    ) : (
-                      <span className="stage-dot" />
-                    )}
-                  </span>
-                  <div>
-                    <strong>{stage.label}</strong>
-                    {current && run.status === "running" && (
-                      <small>
-                        In progress · real tool output is available below
-                      </small>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          {run.error && (
-            <div role="alert" className="error-detail">
-              {run.error}
-            </div>
-          )}
-          <div className="button-row">
-            {active(run) && (
-              <Button
-                variant="outline"
-                disabled={acting || actionPending || run.cancel_requested}
-                onClick={() => runAction(`/runs/${id}/stop`)}
-              >
-                <Pause size={16} />
-                {run.cancel_requested ? "Stopping…" : "Stop safely"}
-              </Button>
-            )}
-            {["failed", "interrupted", "cancelled"].includes(run.status) && (
-              <Button
-                disabled={acting || actionPending || !!activity}
-                onClick={() => runAction(`/runs/${id}/resume`)}
-              >
-                <RefreshCw size={16} />
-                Resume run
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setShowLog(!showLog)}>
-              <Terminal size={16} />
-              {showLog ? "Hide" : "Show"} stage log
-            </Button>
-          </div>
-          {showLog && (
-            <div>
-              <label className="field-label">
-                Stage log
-                <select
-                  value={
-                    logStage ||
-                    (run.stage === "complete"
-                      ? "train"
-                      : run.stage === "queued"
-                        ? "verify"
-                        : run.stage)
-                  }
-                  onChange={(event) => setLogStage(event.target.value)}
-                >
-                  {state.stages.map((stage: any) => (
-                    <option key={stage.id} value={stage.id}>
-                      {stage.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <pre className="log">{log || "No stage output yet."}</pre>
-            </div>
-          )}
+          {stageDetails}
         </section>
         <aside className="card results-card">
           <div className="eyebrow">YOUR SAVED RESULT</div>
@@ -1974,31 +2049,7 @@ function RunView({ id, state, act, back, acting }: any) {
                 Open the GPU viewer after queued work finishes. It starts at a
                 clear 1600px preview.
               </p>
-              <Button
-                onClick={openViewer}
-                disabled={acting || actionPending || !!activity || !!viewer}
-              >
-                <Box size={17} />
-                Start 3D viewer
-              </Button>
-              {viewer && (
-                <div className="viewer-link">
-                  <p>Allow a few seconds for the model to load.</p>
-                  <a href={viewer} target="_blank" rel="noreferrer">
-                    Open interactive scene <ExternalLink size={14} />
-                  </a>
-                  <Button
-                    size="small"
-                    variant="ghost"
-                    disabled={acting || actionPending}
-                    onClick={() => {
-                      runAction("/viewers/stop");
-                    }}
-                  >
-                    {actionPending ? "Stopping…" : "Stop viewer"}
-                  </Button>
-                </div>
-              )}
+              {viewerControls}
             </>
           ) : (
             <div className="result-placeholder">
@@ -2006,21 +2057,12 @@ function RunView({ id, state, act, back, acting }: any) {
               <p>Your interactive scene will be available after training.</p>
             </div>
           )}
-          {run.export_ready && (
-            <Button variant="outline" asChild>
-              <a href={`/api/runs/${id}/download/splat`}>
-                <Download size={16} />
-                Download Gaussian PLY
-              </a>
-            </Button>
-          )}
+          {downloadPly}
           <p className="small muted">
             A Gaussian PLY is a splat representation. Mesh extraction and
             physical measurements are outside this version.
           </p>
-          <a className="text-link" href={`/api/runs/${id}/download/manifest`}>
-            Download run manifest
-          </a>
+          {manifestLink}
         </aside>
       </div>
       {run.camera_report && (

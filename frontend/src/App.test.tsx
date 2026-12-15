@@ -23,6 +23,7 @@ const sceneId = "a".repeat(32),
 let data: any;
 let failRun = false;
 let failState = false;
+let runDetail: Record<string, unknown> = {};
 const mockApi = vi.mocked(api);
 
 beforeEach(() => {
@@ -35,6 +36,7 @@ beforeEach(() => {
     removeEventListener: vi.fn(),
   });
   failRun = failState = false;
+  runDetail = {};
   data = {
     scenes: [
       {
@@ -137,6 +139,7 @@ beforeEach(() => {
         metrics: null,
         renders: [],
         export_ready: false,
+        ...runDetail,
       };
     }
     throw new Error(`Unexpected request ${method || "GET"} ${path}`);
@@ -828,4 +831,147 @@ it("recognizes a recovered background task and lets the user stop it", async () 
   expect(
     await screen.findByRole("button", { name: "Stopping…" }),
   ).toBeDisabled();
+});
+
+describe("run results", () => {
+  const evaluation = {
+    camera_report: {
+      registered: 130,
+      source_count: 131,
+      points: 88647,
+      mean_reprojection_error: 1.0188,
+    },
+    metrics: {
+      results: { psnr: 27.1707, ssim: 0.8806, lpips: 0.2103 },
+    },
+    renders: ["eval_img_0000.png", "eval_img_0001.png"],
+    export_ready: true,
+  };
+  const open = (status: string, stage = status) => {
+    data.runs = [
+      {
+        id: runId,
+        scene_id: sceneId,
+        scene_name: "Vase",
+        status,
+        stage,
+        completed: ["verify", "train"],
+        settings: { steps: 7000, max_size: 1600 },
+      },
+    ];
+    history.replaceState(null, "", `/${runLink(sceneId, runId)}`);
+    return render(<App />);
+  };
+  const metric = async (label: string) =>
+    within((await screen.findByText(label, { selector: "dt" })).parentElement!);
+  const precedes = (first: Element, second: Element) =>
+    Boolean(
+      first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+  it("leads a completed run with metrics, comparison and actions", async () => {
+    runDetail = evaluation;
+    open("complete");
+    for (const [label, value] of [
+      ["PSNR", "27.17 dB"],
+      ["SSIM", "0.881"],
+      ["LPIPS", "0.210"],
+      ["Cameras registered", "130/131"],
+      ["Sparse 3D points", (88647).toLocaleString()],
+      ["Reprojection error", "1.02 px"],
+    ])
+      expect((await metric(label)).getByText(value)).toBeVisible();
+    const stages = screen.getByRole("heading", {
+      name: "Reconstruction stages",
+    });
+    expect(precedes(screen.getByText("PSNR"), stages)).toBe(true);
+    expect(precedes(screen.getByAltText("Rendered view 1"), stages)).toBe(true);
+    expect(
+      precedes(
+        screen.getByRole("button", { name: "Start 3D viewer" }),
+        screen.getByText("PSNR"),
+      ),
+    ).toBe(true);
+    expect(screen.getByText("Verifying GPU execution")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Show stage log" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Download Gaussian PLY" }),
+    ).toHaveAttribute("href", `/api/runs/${runId}/download/splat`);
+    expect(
+      screen.getByRole("link", { name: "Download run manifest" }),
+    ).toHaveAttribute("href", `/api/runs/${runId}/download/manifest`);
+  });
+
+  it("labels both views and switches the comparison viewpoint", async () => {
+    runDetail = evaluation;
+    open("complete");
+    const reference = await screen.findByAltText("Reference view 1");
+    const rendered = screen.getByAltText("Rendered view 1");
+    expect(screen.getByText("Reference")).toBeVisible();
+    expect(screen.getByText("Rendered")).toBeVisible();
+    expect(reference.getAttribute("src")).toBe(rendered.getAttribute("src"));
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Comparison viewpoint" }),
+      { target: { value: "1" } },
+    );
+    for (const alt of ["Reference view 2", "Rendered view 2"])
+      expect(screen.getByAltText(alt)).toHaveAttribute(
+        "src",
+        `/api/runs/${runId}/render/eval_img_0001.png`,
+      );
+  });
+
+  it.each([
+    ["absent", null],
+    ["empty", { results: {} }],
+    ["not numeric", { results: { psnr: null, ssim: "0.9", lpips: NaN } }],
+  ])("marks %s evaluation data as not available", async (_name, metrics) => {
+    runDetail = { metrics };
+    open("complete");
+    for (const label of [
+      "PSNR",
+      "SSIM",
+      "LPIPS",
+      "Cameras registered",
+      "Sparse 3D points",
+      "Reprojection error",
+    ])
+      expect((await metric(label)).getByText("Not available")).toBeVisible();
+    expect(
+      screen.getByText("No comparison images are available for this run."),
+    ).toBeVisible();
+    expect(screen.queryByRole("img", { name: /view/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Download Gaussian PLY" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the metrics that exist when others are missing", async () => {
+    runDetail = { metrics: { results: { psnr: 0, lpips: 0.25 } } };
+    open("complete");
+    expect((await metric("PSNR")).getByText("0.00 dB")).toBeVisible();
+    expect((await metric("LPIPS")).getByText("0.250")).toBeVisible();
+    expect((await metric("SSIM")).getByText("Not available")).toBeVisible();
+  });
+
+  it.each(["queued", "running", "failed", "interrupted", "cancelled"])(
+    "keeps the stage-first layout for a %s run",
+    async (status) => {
+      runDetail = { camera_report: evaluation.camera_report };
+      open(status, "train");
+      const stage = await screen.findByText("Learning the Gaussian scene");
+      expect(precedes(stage, screen.getByText("Photos registered"))).toBe(true);
+      expect(screen.getByText(status)).toBeVisible();
+      expect(
+        screen.queryByRole("heading", { name: "Reconstruction stages" }),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText("SSIM")).not.toBeInTheDocument();
+      const action = ["queued", "running"].includes(status)
+        ? "Stop safely"
+        : "Resume run";
+      expect(screen.getByRole("button", { name: action })).toBeVisible();
+    },
+  );
 });
