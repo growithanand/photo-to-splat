@@ -49,6 +49,7 @@ import { RunConfig, type Settings } from "./RunConfig";
 import { startBlockers } from "./readiness";
 import { presetFor } from "./runOptions";
 import { plural } from "./labels";
+import { RunStatus, StageList, StageLog } from "./RunProgress";
 import { PhotoCollection, RunHistory, sceneSummary } from "./SceneSections";
 
 export function App() {
@@ -459,7 +460,9 @@ export function App() {
           <ActivityNotice
             activity={
               backgroundActive ||
-              (state?.record_issues?.length && activity?.kind === "recovery")
+              (state?.record_issues?.length && activity?.kind === "recovery") ||
+              // A run page already reports its own run.
+              (activity?.kind === "reconstruction" && activity.run_id === runId)
                 ? null
                 : activity
             }
@@ -1490,8 +1493,8 @@ function SceneView({
 
 function RunView({ id, state, act, back, acting }: any) {
   const [run, setRun] = useState<any>(null);
-  const [log, setLog] = useState("");
   const [showLog, setShowLog] = useState(false);
+  const logSection = useRef<HTMLDivElement>(null);
   const viewer = state.viewers?.[id]?.url || "";
   const activity = getActivity(state);
   const actionGate = useRef(false);
@@ -1501,7 +1504,12 @@ function RunView({ id, state, act, back, acting }: any) {
     actionGate.current = true;
     setActionPending(true);
     try {
-      return await act(() => api(path, {}));
+      const result = await act(() => api(path, {}));
+      // Show the state the backend returned, then re-read the full record.
+      if (result?.id === id)
+        setRun((previous: any) => ({ ...previous, ...result }));
+      setAttempt((value) => value + 1);
+      return result;
     } finally {
       actionGate.current = false;
       setActionPending(false);
@@ -1510,7 +1518,6 @@ function RunView({ id, state, act, back, acting }: any) {
   const [render, setRender] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [logStage, setLogStage] = useState("");
   useEffect(() => {
     let mounted = true;
     const load = async () => {
@@ -1534,34 +1541,6 @@ function RunView({ id, state, act, back, acting }: any) {
       clearInterval(timer);
     };
   }, [id, attempt]);
-  useEffect(() => {
-    if (!showLog || !run) return;
-    let mounted = true;
-    const load = async () => {
-      try {
-        const stage =
-          logStage ||
-          (run.stage === "complete"
-            ? "train"
-            : run.stage === "queued"
-              ? "verify"
-              : run.stage);
-        const result = await api(`/runs/${id}/log?stage=${stage}`);
-        if (mounted) setLog(result.text);
-      } catch (error) {
-        if (mounted)
-          setLog(
-            error instanceof Error ? error.message : "The log is unavailable.",
-          );
-      }
-    };
-    load();
-    const timer = setInterval(load, 2500);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [showLog, run?.stage, id, logStage]);
   if (!run)
     return (
       <div className="loading-page" role={loadError ? "alert" : "status"}>
@@ -1634,95 +1613,16 @@ function RunView({ id, state, act, back, acting }: any) {
   );
   const stageDetails = (
     <>
-      <div className="pipeline-stages">
-        {state.stages.map((stage: any) => {
-          const done = run.completed.includes(stage.id);
-          const current = run.stage === stage.id;
-          return (
-            <div
-              key={stage.id}
-              className={cn(
-                "pipeline-stage",
-                done && "done",
-                current && "current",
-              )}
-            >
-              <span>
-                {done ? (
-                  <Check size={16} />
-                ) : current && run.status === "running" ? (
-                  <Loader2 size={16} className="spin" />
-                ) : (
-                  <span className="stage-dot" />
-                )}
-              </span>
-              <div>
-                <strong>{stage.label}</strong>
-                {current && run.status === "running" && (
-                  <small>
-                    In progress · real tool output is available below
-                  </small>
-                )}
-              </div>
-            </div>
-          );
-        })}
+      <StageList run={run} stages={state.stages} />
+      <div ref={logSection}>
+        <StageLog
+          id={id}
+          run={run}
+          stages={state.stages}
+          open={showLog}
+          onToggle={() => setShowLog(!showLog)}
+        />
       </div>
-      {run.error && (
-        <div role="alert" className="error-detail">
-          {run.error}
-        </div>
-      )}
-      <div className="button-row">
-        {active(run) && (
-          <Button
-            variant="outline"
-            disabled={acting || actionPending || run.cancel_requested}
-            onClick={() => runAction(`/runs/${id}/stop`)}
-          >
-            <Pause size={16} />
-            {run.cancel_requested ? "Stopping…" : "Stop safely"}
-          </Button>
-        )}
-        {["failed", "interrupted", "cancelled"].includes(run.status) && (
-          <Button
-            disabled={acting || actionPending || !!activity}
-            onClick={() => runAction(`/runs/${id}/resume`)}
-          >
-            <RefreshCw size={16} />
-            Resume run
-          </Button>
-        )}
-        <Button variant="ghost" onClick={() => setShowLog(!showLog)}>
-          <Terminal size={16} />
-          {showLog ? "Hide" : "Show"} stage log
-        </Button>
-      </div>
-      {showLog && (
-        <div>
-          <label className="field-label">
-            Stage log
-            <select
-              value={
-                logStage ||
-                (run.stage === "complete"
-                  ? "train"
-                  : run.stage === "queued"
-                    ? "verify"
-                    : run.stage)
-              }
-              onChange={(event) => setLogStage(event.target.value)}
-            >
-              {state.stages.map((stage: any) => (
-                <option key={stage.id} value={stage.id}>
-                  {stage.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <pre className="log">{log || "No stage output yet."}</pre>
-        </div>
-      )}
     </>
   );
   if (run.status === "complete")
@@ -1771,24 +1671,34 @@ function RunView({ id, state, act, back, acting }: any) {
           Updates paused: {loadError}
         </p>
       )}
-      <PageTitle
-        eyebrow="RECONSTRUCTION RUN"
-        title={run.scene_name}
-        text={`${run.images.length} selected photos · ${run.settings.steps.toLocaleString()} training steps · ${run.settings.max_size}px working edge`}
+      <header className="run-header">
+        <div>
+          <div className="eyebrow">RECONSTRUCTION RUN</div>
+          <h1>{run.scene_name}</h1>
+          <p>
+            {run.images.length} selected photos ·{" "}
+            {run.settings.steps.toLocaleString()} training steps ·{" "}
+            {run.settings.max_size}px working edge
+          </p>
+        </div>
+      </header>
+      <RunStatus
+        run={run}
+        stages={state.stages}
+        busy={acting || actionPending}
+        activityMessage={activity?.message || ""}
+        stop={() => runAction(`/runs/${id}/stop`)}
+        resume={() => runAction(`/runs/${id}/resume`)}
+        showLog={() => {
+          setShowLog(true);
+          logSection.current?.scrollIntoView?.({ block: "start" });
+        }}
       />
       <div className="run-layout">
         <section className="card pipeline-card">
           <div className="section-heading">
-            <h2>{statusLabel[run.status]}</h2>
-            <span className="badge badge-neutral">{run.status}</span>
+            <h2>Reconstruction stages</h2>
           </div>
-          <p className="muted">
-            {run.status === "running"
-              ? "You can leave this browser tab. Keep the application terminal running."
-              : run.status === "queued"
-                ? "Waiting for the worker to pick up this reconstruction. Keep the app terminal running."
-                : "Completed stages and the latest checkpoint are preserved."}
-          </p>
           {stageDetails}
         </section>
         <aside className="card results-card">

@@ -1490,6 +1490,139 @@ summary {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+/* Run state: what happened and what can be done, before the stage list. */
+.run-state {
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  border-left: 4px solid var(--accent);
+}
+.run-state-failed {
+  border-left-color: var(--danger);
+}
+.run-state-interrupted,
+.run-state-stopping,
+.run-state-waiting {
+  border-left-color: var(--warning);
+}
+.run-state-stopped,
+.run-state-cancelled,
+.run-state-queued {
+  border-left-color: #6b7a92;
+}
+.run-state-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.run-state-heading h2 {
+  font-size: 1.35rem;
+  margin: 0;
+}
+.run-state-heading svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.run-state-failed .run-state-heading svg {
+  color: var(--danger);
+}
+.run-state-interrupted .run-state-heading svg,
+.run-state-stopping .run-state-heading svg,
+.run-state-waiting .run-state-heading svg {
+  color: var(--warning);
+}
+.run-state > p,
+.run-recovery {
+  color: #a7b7d0;
+  margin: 8px 0;
+}
+.run-recovery strong {
+  color: var(--warning);
+  font-weight: 600;
+}
+.run-state .run-reason {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.run-state .button-row {
+  margin-top: 12px;
+}
+.run-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 12px 24px;
+  margin: 14px 0 0;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.run-facts dt {
+  color: #a5b7d3;
+  font-size: 0.8125rem;
+}
+.run-facts dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.run-details {
+  margin-top: 14px;
+}
+.run-details summary {
+  cursor: pointer;
+}
+.run-details .log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+ol.pipeline-stages {
+  list-style: none;
+  padding: 0;
+}
+.pipeline-stage.failed,
+.pipeline-stage.failed small {
+  color: var(--danger);
+}
+.pipeline-stage.failed > span {
+  background: #3a2127;
+  border-color: var(--danger);
+}
+.pipeline-stage.stopping,
+.pipeline-stage.stopping small,
+.pipeline-stage.waiting,
+.pipeline-stage.waiting small,
+.pipeline-stage.interrupted,
+.pipeline-stage.interrupted small {
+  color: var(--warning);
+}
+.pipeline-stage.stopping > span,
+.pipeline-stage.waiting > span,
+.pipeline-stage.interrupted > span {
+  background: #382e1d;
+  border-color: var(--warning);
+}
+.stage-log {
+  min-width: 0;
+}
+.stage-log .log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 640px) {
+  .run-state {
+    padding: 16px;
+  }
+  /* Keep the status and its actions on the first screen. */
+  .run-header:has(+ .run-state) {
+    margin-bottom: 8px;
+  }
+  .run-header:has(+ .run-state) .eyebrow {
+    display: none;
+  }
+  .run-header:has(+ .run-state) h1 {
+    font-size: 1.4rem;
+  }
+}
 /* Scene workspace: runs and a photo preview beside the run settings. */
 .scene-heading-actions:has(+ .page-heading) {
   margin-bottom: 8px;

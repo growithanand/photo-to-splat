@@ -957,24 +957,26 @@ describe("run results", () => {
     expect((await metric("SSIM")).getByText("Not available")).toBeVisible();
   });
 
-  it.each(["queued", "running", "failed", "interrupted", "cancelled"])(
-    "keeps the stage-first layout for a %s run",
-    async (status) => {
-      runDetail = { camera_report: evaluation.camera_report };
-      open(status, "train");
-      const stage = await screen.findByText("Learning the Gaussian scene");
-      expect(precedes(stage, screen.getByText("Photos registered"))).toBe(true);
-      expect(screen.getByText(status)).toBeVisible();
-      expect(
-        screen.queryByRole("heading", { name: "Reconstruction stages" }),
-      ).not.toBeInTheDocument();
-      expect(screen.queryByText("SSIM")).not.toBeInTheDocument();
-      const action = ["queued", "running"].includes(status)
-        ? "Stop safely"
-        : "Resume run";
-      expect(screen.getByRole("button", { name: action })).toBeVisible();
-    },
-  );
+  it.each([
+    ["queued", "In the queue"],
+    ["running", "Reconstructing"],
+    ["failed", "Reconstruction failed"],
+    ["interrupted", "Reconstruction interrupted"],
+    ["cancelled", "Cancelled before it started"],
+  ])("keeps the stage-first layout for a %s run", async (status, title) => {
+    runDetail = { camera_report: evaluation.camera_report };
+    open(status, "train");
+    const stages = await screen.findByRole("list", { name: "Pipeline stages" });
+    expect(precedes(stages, screen.getByText("Photos registered"))).toBe(true);
+    const heading = screen.getByRole("heading", { name: title });
+    expect(precedes(heading, stages)).toBe(true);
+    expect(screen.queryByText("SSIM")).not.toBeInTheDocument();
+    const action = ["queued", "running"].includes(status)
+      ? "Stop safely"
+      : "Resume run";
+    const button = screen.getByRole("button", { name: action });
+    expect(precedes(button, stages)).toBe(true);
+  });
 });
 
 describe("scene workspace", () => {
@@ -1447,4 +1449,185 @@ describe("run configuration", () => {
     ).toHaveAttribute("href", "#/storage");
     expect(startButton()).toBeDisabled();
   });
+});
+
+describe("run states", () => {
+  const stageList = [
+    { id: "verify", label: "Verifying GPU execution" },
+    { id: "features", label: "Finding visual features" },
+    { id: "train", label: "Learning the Gaussian scene" },
+  ];
+  const open = (record: Record<string, unknown>) => {
+    data.stages = stageList;
+    data.runs = [
+      {
+        id: runId,
+        scene_id: sceneId,
+        scene_name: "Vase",
+        status: "running",
+        stage: "train",
+        completed: ["verify", "features"],
+        error: null,
+        cancel_requested: false,
+        settings: { steps: 7000, max_size: 1600 },
+        ...record,
+      },
+    ];
+    history.replaceState(null, "", `/${runLink(sceneId, runId)}`);
+    return render(<App />);
+  };
+  const title = (name: string) => screen.findByRole("heading", { name });
+  const stageRows = () =>
+    within(screen.getByRole("list", { name: "Pipeline stages" })).getAllByRole(
+      "listitem",
+    );
+  const fact = (term: string) =>
+    screen.getByText(term, { selector: "dt" }).parentElement!;
+  const posts = (path: string) =>
+    mockApi.mock.calls.filter(([called]) => called === path);
+
+  it("shows the active, completed and remaining stages of a running run", async () => {
+    open({ stage: "features", completed: ["verify"] });
+    await title("Reconstructing");
+    const [done, current, waiting] = stageRows();
+    expect(done).toHaveTextContent("Completed");
+    expect(current).toHaveTextContent("Active now");
+    expect(current).toHaveAttribute("aria-current", "step");
+    expect(waiting).toHaveTextContent("Not started");
+    expect(fact("Current stage")).toHaveTextContent("stage 2 of 3");
+    expect(fact("Completed stages")).toHaveTextContent("1 of 3 · 2 stages");
+  });
+  it("does not repeat the activity banner on the active run's own page", async () => {
+    open({});
+    await title("Reconstructing");
+    expect(
+      screen.queryByRole("link", { name: "View active run" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to scene" }));
+    expect(
+      await screen.findAllByRole("link", { name: "View active run" }),
+    ).not.toHaveLength(0);
+  });
+  it("invents no progress when timing and counts are absent", async () => {
+    open({});
+    await title("Reconstructing");
+    expect(screen.queryByText("Stage started")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/\d+%|ETA|NaN|Invalid Date/);
+    expect(
+      screen.getByText(/does not receive a live step count/),
+    ).toBeVisible();
+  });
+  it("shows the stage start time when the backend records it", async () => {
+    open({ stage_started: new Date(Date.now() - 5 * 60_000).toISOString() });
+    await title("Reconstructing");
+    expect(fact("Stage started")).toHaveTextContent("5 min ago");
+  });
+  it("marks no stage active between stages", async () => {
+    open({ stage: "features" });
+    await title("Reconstructing");
+    expect(fact("Current stage")).toHaveTextContent("Moving to the next stage");
+    expect(screen.queryByText("Active now")).not.toBeInTheDocument();
+  });
+  it("explains a failure without paths or credentials up front", async () => {
+    open({
+      status: "failed",
+      stopped_at: "2026-02-01T10:00:00Z",
+      error:
+        "Cannot open C:\\Users\\Some Person\\model.bin token=abc123secret\nRuntimeError: CUDA out of memory in /home/person/engine.py",
+    });
+    await title("Reconstruction failed");
+    const reason = screen.getByRole("alert");
+    expect(reason).toHaveTextContent("Cannot open [local path]");
+    expect(reason).toHaveTextContent("ran out of memory");
+    expect(reason.textContent).not.toMatch(/Some Person|abc123|\/home/);
+    expect(fact("Failed during")).toHaveTextContent("Learning the Gaussian");
+    expect(stageRows()[2]).toHaveTextContent("Failed here");
+    expect(fact("Failed")).toBeVisible();
+    const details = screen.getByText("Technical details").closest("details")!;
+    expect(details).not.toHaveAttribute("open");
+    expect(details).toHaveTextContent("/home/person/engine.py");
+    expect(details).not.toHaveTextContent("abc123secret");
+    expect(
+      screen.getByRole("link", { name: "Set up a new run" }),
+    ).toHaveAttribute("href", `#/scenes/${sceneId}`);
+  });
+  it("says so when a failed run has no recorded diagnostics", async () => {
+    open({ status: "failed", stage: "queued", completed: [] });
+    await title("Reconstruction failed");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "No failure reason was recorded",
+    );
+    expect(screen.queryByText("Technical details")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed during")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed", { selector: "dt" })).toBeNull();
+  });
+  it("presents an interruption as its own state and never resumes it", async () => {
+    open({ status: "interrupted", error: "The application stopped." });
+    await title("Reconstruction interrupted");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fact("Interrupted during")).toHaveTextContent("Learning");
+    expect(fact("Last completed")).toHaveTextContent("Finding visual features");
+    expect(stageRows()[2]).toHaveTextContent("Interrupted here");
+    expect(screen.getByRole("button", { name: "Resume run" })).toBeEnabled();
+    expect(posts(`/runs/${runId}/resume`)).toHaveLength(0);
+  });
+  it("explains why a run cannot be resumed", async () => {
+    runDetail = { resume_blocked: "Restore this run's runtime settings." };
+    open({ status: "failed" });
+    await title("Reconstruction failed");
+    expect(screen.getByRole("button", { name: "Resume run" })).toBeDisabled();
+    expect(screen.getByText(/cannot be resumed now/)).toHaveTextContent(
+      "Restore this run's runtime settings.",
+    );
+  });
+  it("submits one stop request and follows stopping to stopped", async () => {
+    const original = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (path, body, method) => {
+      if (path !== `/runs/${runId}/stop`) return original(path, body, method);
+      data.runs[0].cancel_requested = true;
+      return structuredClone(data.runs[0]);
+    });
+    open({});
+    const stop = await screen.findByRole("button", { name: "Stop safely" });
+    fireEvent.click(stop);
+    fireEvent.click(stop);
+    await title("Stopping…");
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(stageRows()[2]).toHaveTextContent("Stopping");
+    expect(posts(`/runs/${runId}/stop`)).toHaveLength(1);
+    // The final state arrives by polling.
+    Object.assign(data.runs[0], { status: "interrupted" });
+    await screen.findByRole(
+      "heading",
+      { name: "Stopped at your request" },
+      { timeout: 4000 },
+    );
+    expect(screen.getByRole("button", { name: "Resume run" })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: /Stop/ }),
+    ).not.toBeInTheDocument();
+  }, 10000);
+  it("shows the earlier-process wait while a previous worker is alive", async () => {
+    open({ error: "A previous worker is still active." });
+    await title("Waiting for an earlier process");
+    expect(stageRows()[2]).toHaveTextContent("Waiting");
+    expect(screen.getByRole("button", { name: "Stop safely" })).toBeEnabled();
+  });
+  it("reads a finished run's log once and keeps it redacted", async () => {
+    const original = mockApi.getMockImplementation()!;
+    mockApi.mockImplementation(async (path, body, method) =>
+      path.startsWith(`/runs/${runId}/log`)
+        ? { text: "line one password=hunter22" }
+        : original(path, body, method),
+    );
+    open({ status: "failed" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "View failure log" }),
+    );
+    const output = await screen.findByLabelText("Stage log output");
+    await waitFor(() => expect(output).toHaveTextContent("password=[hidden]"));
+    await new Promise((resolve) => setTimeout(resolve, 2800));
+    expect(posts(`/runs/${runId}/log?stage=train`)).toHaveLength(1);
+  }, 10000);
 });

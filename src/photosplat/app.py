@@ -707,6 +707,7 @@ def create_app(home: Path | None = None, worker=True):
             "metrics": read(root / "metrics.json"),
             "renders": [p.name for p in sorted((root / "renders").glob("*.png"))],
             "export_ready": (root / "export/splat.ply").is_file(),
+            "resume_blocked": services.store.resume_blocker(run, services.runtime().options.model_dump()),
         }
 
     @app.get("/api/runs/{run_id}/log")

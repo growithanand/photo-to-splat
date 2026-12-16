@@ -356,6 +356,12 @@ class Store:
                 "Another viewer, GPU check, or setup task owns this workspace. Let it finish first."
             )
 
+    @staticmethod
+    def resume_blocker(run: dict, runtime: dict) -> str | None:
+        if run.get("runtime") and run["runtime"] != runtime:
+            return "Restore this run's runtime settings before resuming, or create a new run."
+        return None
+
     def resume_run(self, run_id: str, runtime: dict) -> dict:
         with self.lock:
             run = self.get("runs", run_id)
@@ -364,11 +370,12 @@ class Store:
                     "Only a stopped or failed run can be resumed. Use a new run for different settings.", run
                 )
             self.require_idle()
-            if run.get("runtime") and run["runtime"] != runtime:
-                raise RunConflictError(
-                    "Restore this run's runtime settings before resuming, or create a new run."
-                )
-            return self.update("runs", run_id, status="queued", cancel_requested=False, error=None)
+            blocker = self.resume_blocker(run, runtime)
+            if blocker:
+                raise RunConflictError(blocker)
+            return self.update(
+                "runs", run_id, status="queued", cancel_requested=False, error=None, stopped_at=None
+            )
 
     def stop_run(self, run_id: str) -> dict:
         with self.lock:
@@ -377,12 +384,10 @@ class Store:
                 return run
             if run["status"] not in ("queued", "running"):
                 raise RunConflictError("This run is not active.")
-            return self.update(
-                "runs",
-                run_id,
-                cancel_requested=True,
-                status="cancelled" if run["status"] == "queued" else "running",
-            )
+            changes = {"cancel_requested": True, "status": "running"}
+            if run["status"] == "queued":
+                changes.update(status="cancelled", stopped_at=now())
+            return self.update("runs", run_id, **changes)
 
     def _create_run(self, scene_id: str, settings: dict) -> dict:
         from .models import PRESET_STEPS, RunOptions

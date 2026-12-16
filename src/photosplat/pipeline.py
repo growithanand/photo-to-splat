@@ -326,6 +326,7 @@ class Queue:
                                 stale["id"],
                                 status="interrupted",
                                 pid=None,
+                                stopped_at=now(),
                                 error="The application stopped. Review logs and resume from the saved stages.",
                             )
                     while not self.stop_event.is_set():
@@ -353,9 +354,21 @@ class Queue:
                             self.stop_event.wait(0.5)
                         except InterruptedRun as exc:
                             self.store.update(
-                                "runs", run["id"], status="interrupted", error=str(exc), pid=None
+                                "runs",
+                                run["id"],
+                                status="interrupted",
+                                error=str(exc),
+                                pid=None,
+                                stopped_at=now(),
                             )
                         except Exception as exc:
-                            self.store.update("runs", run["id"], status="failed", error=str(exc), pid=None)
+                            self.store.update(
+                                "runs",
+                                run["id"],
+                                status="failed",
+                                error=str(exc),
+                                pid=None,
+                                stopped_at=now(),
+                            )
             except Timeout:
                 self.stop_event.wait(1)
