@@ -13,16 +13,21 @@ import { type Scene, type Run } from "./api";
 import { sceneLink } from "./navigation";
 import { Button, cn } from "./components/ui";
 import { plural } from "./labels";
+import { runPhase } from "./runState";
 
 export const active = (run: Run) => ["queued", "running"].includes(run.status);
 export const statusLabel: Record<string, string> = {
   complete: "Ready to explore",
   queued: "In the queue",
   running: "Reconstructing",
-  failed: "Needs attention",
-  interrupted: "Stopped · resumable",
+  failed: "Failed",
+  interrupted: "Interrupted",
   cancelled: "Cancelled",
 };
+// A requested stop ends as "interrupted" with the request still recorded.
+// Whether a run can be resumed is left to its own page, which asks the backend.
+export const runLabel = (run: Run) =>
+  runPhase(run) === "stopped" ? "Stopped by you" : statusLabel[run.status];
 
 export function SceneLibrary({
   scenes,
@@ -160,7 +165,7 @@ export function SceneLibrary({
                       )}
                     >
                       {run
-                        ? statusLabel[run.status]
+                        ? runLabel(run)
                         : scene.images.length
                           ? "Ready to configure a run"
                           : "Add photos to get started"}

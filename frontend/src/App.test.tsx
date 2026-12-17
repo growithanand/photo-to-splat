@@ -1096,6 +1096,24 @@ describe("scene workspace", () => {
     );
   });
 
+  it.each([
+    ["a requested stop", "interrupted", true, "Stopped by you"],
+    ["an unexpected interruption", "interrupted", false, "Interrupted"],
+    ["a pipeline failure", "failed", false, "Failed"],
+    ["a failure after a stop request", "failed", true, "Failed"],
+    ["a run that is still stopping", "running", true, "Reconstructing"],
+    ["a run that finished anyway", "complete", true, "Ready to explore"],
+  ])("labels %s in the history", async (_, status, requested, label) => {
+    data.runs = [{ ...run(1, status), cancel_requested: requested }];
+    open(20);
+    await screen.findByRole("heading", { name: /Run history/ });
+    const row = history_().getByRole("button", { name: /steps/ });
+    expect(within(row).getByText(label, { exact: true })).toBeVisible();
+    expect(row).not.toHaveTextContent(/resum/i);
+    fireEvent.click(row);
+    expect(location.hash).toBe(runLink(sceneId, run(1, status).id));
+  });
+
   it("keeps the readiness rules for starting", async () => {
     data.diagnostic.verified = true;
     open(20);
@@ -1125,8 +1143,8 @@ describe("scene workspace", () => {
     expect(rows()).toHaveLength(4);
     for (const label of [
       "Reconstructing",
-      "Needs attention",
-      "Stopped · resumable",
+      "Failed",
+      "Interrupted",
       "Ready to explore",
     ])
       expect(history_().getByText(label)).toBeVisible();

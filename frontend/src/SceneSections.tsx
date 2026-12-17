@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import type { Run, Scene } from "./api";
 import { Button, cn } from "./components/ui";
-import { active, statusLabel } from "./SceneLibrary";
+import { active, runLabel } from "./SceneLibrary";
 
 import { plural } from "./labels";
 
@@ -87,7 +87,7 @@ export function RunHistory({
                 </strong>
                 <small>{new Date(run.created).toLocaleString()}</small>
               </div>
-              <span className="badge run-badge">{statusLabel[run.status]}</span>
+              <span className="badge run-badge">{runLabel(run)}</span>
               <span className="run-open">
                 {run.status === "complete" ? "View results" : "Open run"}
                 <ChevronRight size={18} />

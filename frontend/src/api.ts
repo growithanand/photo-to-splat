@@ -60,6 +60,7 @@ export type Run = {
   status: string;
   stage: string;
   completed: string[];
+  cancel_requested?: boolean;
   error: string | null;
   created: string;
   settings: any;
