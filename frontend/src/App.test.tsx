@@ -162,7 +162,7 @@ describe("workspace navigation and scene management", () => {
       ),
     );
     await screen.findByRole("heading", {
-      name: "Your reconstruction workspace.",
+      name: "Overview",
     });
     history.back();
     await screen.findByRole("heading", {
@@ -1648,4 +1648,105 @@ describe("run states", () => {
     await new Promise((resolve) => setTimeout(resolve, 2800));
     expect(posts(`/runs/${runId}/log?stage=train`)).toHaveLength(1);
   }, 10000);
+});
+
+describe("overview and scene library", () => {
+  const photo = (n: number) => ({
+    id: String(n).repeat(32),
+    name: `photo_${n}.jpg`,
+    width: 400,
+    height: 600,
+    bytes: 1000,
+  });
+  const run = (id: string, status: string, created: string) => ({
+    id,
+    scene_id: sceneId,
+    scene_name: "Vase",
+    status,
+    stage: "train",
+    completed: status === "complete" ? ["verify", "train"] : ["verify"],
+    error: null,
+    created,
+    settings: { steps: 7000, max_size: 1600 },
+  });
+  const open = (hash: string) => history.replaceState(null, "", hash);
+
+  it("guides a first visit and drops the guidance once a scene exists", async () => {
+    open("/#/overview");
+    data.scenes = [];
+    const view = render(<App />);
+    await screen.findByRole("button", { name: "Create your first scene" });
+    expect(
+      screen.getByRole("region", { name: "Getting started" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: /^Open / })).toBeNull();
+    view.unmount();
+    data.scenes = [
+      { id: sceneId, name: "Vase", images: [], created: "2026-01-01" },
+    ];
+    render(<App />);
+    expect(
+      await screen.findByRole("link", { name: "Add photos" }),
+    ).toHaveAttribute("href", `#/scenes/${sceneId}`);
+    expect(
+      screen.queryByRole("region", { name: "Getting started" }),
+    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Recent runs" })).toBeNull();
+  });
+
+  it("shows the saved render and keeps older results reachable after a failure", async () => {
+    open("/#/overview");
+    data.scenes[0].images = [photo(1), photo(2)];
+    data.runs = [
+      run("d".repeat(32), "failed", "2026-02-02"),
+      run(runId, "complete", "2026-02-01"),
+    ];
+    runDetail = { renders: ["view_0.png"] };
+    render(<App />);
+    expect(await screen.findByAltText("Rendered view of Vase")).toHaveAttribute(
+      "src",
+      `/api/runs/${runId}/render/view_0.png`,
+    );
+    expect(screen.getByRole("link", { name: "View results" })).toHaveAttribute(
+      "href",
+      runLink(sceneId, runId),
+    );
+    expect(screen.getByRole("heading", { name: "Recent runs" })).toBeVisible();
+    expect(screen.getAllByText("Failed").length).toBeGreaterThan(0);
+  });
+
+  it("describes each card and keeps photos when results cannot be read", async () => {
+    data.scenes = [
+      { id: sceneId, name: "Vase", images: [photo(1)], created: "2026-01-01" },
+      { id: "e".repeat(32), name: "Arch", images: [], created: "2025-12-31" },
+    ];
+    data.runs = [run(runId, "complete", "2026-02-01")];
+    failRun = true;
+    render(<App />);
+    const vase = await screen.findByRole("article", { name: "Vase" });
+    expect(vase).toHaveTextContent("1 photo · 1 run");
+    expect(vase).toHaveTextContent("Ready to explore");
+    expect(vase.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/scenes/${sceneId}/thumb/${photo(1).id}`,
+    );
+    expect(
+      screen.getByRole("link", { name: "View results for Vase" }),
+    ).toHaveAttribute("href", runLink(sceneId, runId));
+    const arch = screen.getByRole("article", { name: "Arch" });
+    expect(arch).toHaveTextContent("0 photos · 0 runs");
+    expect(arch).toHaveTextContent("Needs photos");
+    const names = () =>
+      screen.getAllByRole("article").map((a) => a.getAttribute("aria-label"));
+    expect(names()).toEqual(["Vase", "Arch"]);
+    fireEvent.change(screen.getByRole("combobox", { name: "Sort scenes" }), {
+      target: { value: "name" },
+    });
+    expect(names()).toEqual(["Arch", "Vase"]);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search scenes" }), {
+      target: { value: "va" },
+    });
+    expect(names()).toEqual(["Vase"]);
+    expect(screen.getByText("1 of 2 scenes")).toBeVisible();
+  });
 });

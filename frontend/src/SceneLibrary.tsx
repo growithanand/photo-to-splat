@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import {
   FolderOpen,
   Image,
-  Layers3,
   Pencil,
   Plus,
   Search,
@@ -10,10 +9,11 @@ import {
   Undo2,
 } from "lucide-react";
 import { type Scene, type Run } from "./api";
-import { sceneLink } from "./navigation";
+import { runLink, sceneLink } from "./navigation";
 import { Button, cn } from "./components/ui";
 import { plural } from "./labels";
 import { runPhase } from "./runState";
+import { ScenePreview, statusTone } from "./sceneMedia";
 
 export const active = (run: Run) => ["queued", "running"].includes(run.status);
 export const statusLabel: Record<string, string> = {
@@ -28,6 +28,85 @@ export const statusLabel: Record<string, string> = {
 // Whether a run can be resumed is left to its own page, which asks the backend.
 export const runLabel = (run: Run) =>
   runPhase(run) === "stopped" ? "Stopped by you" : statusLabel[run.status];
+
+export function SceneCard({
+  scene,
+  runs,
+  manage,
+  reason,
+}: {
+  scene: Scene;
+  runs: Run[];
+  manage: (scene: Scene, mode: "rename" | "delete") => void;
+  reason: string;
+}) {
+  // Runs arrive newest first.
+  const own = runs.filter((r) => r.scene_id === scene.id);
+  const latest = own[0];
+  const completed = own.find((r) => r.status === "complete");
+  return (
+    <article className="scene-card" aria-label={scene.name}>
+      <a
+        className="scene-open"
+        href={sceneLink(scene.id)}
+        aria-label={`Open ${scene.name}`}
+      >
+        <ScenePreview scene={scene} completed={completed} />
+        <div className="scene-card-body">
+          <h3>{scene.name}</h3>
+          <p>
+            {plural(scene.images.length, "photo")} · {plural(own.length, "run")}
+          </p>
+          <span className={cn("badge", statusTone(latest))}>
+            {latest
+              ? runLabel(latest)
+              : scene.images.length
+                ? "Not reconstructed yet"
+                : "Needs photos"}
+          </span>
+        </div>
+      </a>
+      <div className="scene-actions">
+        {completed && (
+          <a
+            className="button button-outline button-small"
+            href={runLink(scene.id, completed.id)}
+            aria-label={`View results for ${scene.name}`}
+          >
+            View results
+          </a>
+        )}
+        <Button
+          variant="ghost"
+          size="small"
+          className="icon-action"
+          aria-label={`Rename ${scene.name}`}
+          title="Rename"
+          onClick={() => manage(scene, "rename")}
+        >
+          <Pencil size={16} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="small"
+          className="icon-action delete-action"
+          disabled={!!reason}
+          aria-label={`Delete ${scene.name}`}
+          aria-describedby={reason ? `blocked-${scene.id}` : undefined}
+          title="Move to Trash"
+          onClick={() => manage(scene, "delete")}
+        >
+          <Trash2 size={16} />
+        </Button>
+      </div>
+      {reason && (
+        <p className="scene-action-hint" id={`blocked-${scene.id}`}>
+          {reason}
+        </p>
+      )}
+    </article>
+  );
+}
 
 export function SceneLibrary({
   scenes,
@@ -57,55 +136,45 @@ export function SceneLibrary({
     );
   return (
     <section className="library" aria-label="Scene collection">
-      <div className="section-heading">
-        <div>
-          <h2>
-            Your scenes <span className="count-chip">{scenes.length}</span>
-          </h2>
-          <p>Keep captures separate and return to any saved run.</p>
-        </div>
-        <div className="button-row">
-          <Button variant="ghost" size="small" onClick={showTrash}>
-            <Trash2 size={16} />
-            Trash
-          </Button>
-          <Button variant="outline" size="small" onClick={create}>
-            <Plus size={16} />
-            New scene
-          </Button>
-        </div>
+      <div className="collection-toolbar">
+        {!!scenes.length && (
+          <>
+            <label className="search-field">
+              <Search size={18} />
+              <input
+                type="search"
+                aria-label="Search scenes"
+                placeholder="Search your scenes"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <label className="sort-field">
+              Sort by{" "}
+              <select
+                aria-label="Sort scenes"
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+              >
+                <option value="newest">Newest first</option>
+                <option value="name">Scene name</option>
+              </select>
+            </label>
+            <span className="result-count" role="status">
+              {search.trim()
+                ? `${visible.length} of ${plural(scenes.length, "scene")}`
+                : plural(scenes.length, "scene")}
+            </span>
+          </>
+        )}
+        <Button variant="ghost" size="small" onClick={showTrash}>
+          <Trash2 size={16} />
+          Trash
+        </Button>
       </div>
-      {!!scenes.length && (
-        <div className="collection-toolbar">
-          <label className="search-field">
-            <Search size={18} />
-            <input
-              type="search"
-              aria-label="Search scenes"
-              placeholder="Search your scenes"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <label className="sort-field">
-            Sort by{" "}
-            <select
-              aria-label="Sort scenes"
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-            >
-              <option value="newest">Newest first</option>
-              <option value="name">Scene name</option>
-            </select>
-          </label>
-        </div>
-      )}
       {!scenes.length ? (
         <div className="empty-library">
-          <div className="empty-stack">
-            <Image size={28} />
-            <Layers3 size={26} />
-          </div>
+          <Image size={28} aria-hidden="true" />
           <div>
             <h3>No scenes yet</h3>
             <p>
@@ -127,97 +196,15 @@ export function SceneLibrary({
         </div>
       ) : (
         <div className="scene-grid">
-          {visible.map((scene) => {
-            const run = runs.find((r) => r.scene_id === scene.id);
-            const reason = blocked(scene);
-            return (
-              <article
-                className="scene-card"
-                key={scene.id}
-                aria-label={scene.name}
-              >
-                <a
-                  className="scene-open"
-                  href={sceneLink(scene.id)}
-                  aria-label={`Open ${scene.name}`}
-                >
-                  <div className="scene-cover">
-                    {scene.images.length ? (
-                      <img
-                        src={`/api/scenes/${scene.id}/thumb/${scene.images[0].id}`}
-                        alt=""
-                        loading="lazy"
-                      />
-                    ) : (
-                      <FolderOpen size={38} />
-                    )}
-                    <span className="badge badge-glass">
-                      {scene.images.length}{" "}
-                      {scene.images.length === 1 ? "photo" : "photos"}
-                    </span>
-                  </div>
-                  <div className="scene-card-body">
-                    <h3>{scene.name}</h3>
-                    <span
-                      className={cn(
-                        "scene-status",
-                        run?.status === "complete" && "green",
-                      )}
-                    >
-                      {run
-                        ? runLabel(run)
-                        : scene.images.length
-                          ? "Ready to configure a run"
-                          : "Add photos to get started"}
-                    </span>
-                  </div>
-                </a>
-                <div className="scene-actions">
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    aria-label={`Rename ${scene.name}`}
-                    onClick={() => manage(scene, "rename")}
-                  >
-                    <Pencil size={15} />
-                    Rename
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="small"
-                    className="delete-action"
-                    disabled={!!reason}
-                    aria-label={`Delete ${scene.name}`}
-                    aria-describedby={
-                      reason ? `blocked-${scene.id}` : undefined
-                    }
-                    onClick={() => manage(scene, "delete")}
-                  >
-                    <Trash2 size={15} />
-                    Delete
-                  </Button>
-                </div>
-                {reason && (
-                  <p className="scene-action-hint" id={`blocked-${scene.id}`}>
-                    {reason}
-                  </p>
-                )}
-              </article>
-            );
-          })}
-          {!search && (
-            <button
-              className="scene-create-card"
-              onClick={create}
-              aria-label="Create a new scene"
-            >
-              <span className="icon-box">
-                <Plus size={23} />
-              </span>
-              <strong>New scene</strong>
-              <span>Import another capture</span>
-            </button>
-          )}
+          {visible.map((scene) => (
+            <SceneCard
+              key={scene.id}
+              scene={scene}
+              runs={runs}
+              manage={manage}
+              reason={blocked(scene)}
+            />
+          ))}
         </div>
       )}
     </section>

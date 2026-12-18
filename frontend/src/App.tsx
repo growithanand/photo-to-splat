@@ -9,7 +9,6 @@ import {
   Cpu,
   Download,
   ExternalLink,
-  Film,
   Folder,
   FolderOpen,
   HardDrive,
@@ -38,6 +37,7 @@ import "./refinements.css";
 import "./workspace.css";
 import "./studio.css";
 import { useRoute, sceneLink, runLink, pageTitle } from "./navigation";
+import { Overview } from "./Overview";
 import { SceneLibrary, TrashView, active, statusLabel } from "./SceneLibrary";
 import { readDraft, saveDraft } from "./drafts";
 import { getActivity, type Activity } from "./activity";
@@ -446,10 +446,13 @@ export function App() {
               <ShieldCheck size={15} />
               Local processing
             </span>
-            <Button variant="outline" size="small" onClick={beginScene}>
-              <Plus size={16} />
-              New scene
-            </Button>
+            {/* Overview and the library carry their own primary action. */}
+            {(sceneId || (page !== "overview" && page !== "scenes")) && (
+              <Button variant="outline" size="small" onClick={beginScene}>
+                <Plus size={16} />
+                New scene
+              </Button>
+            )}
           </div>
         </header>
         <main id="main-content" ref={main} tabIndex={-1}>
@@ -617,51 +620,17 @@ export function App() {
               setup={() => setSetupOpen(true)}
             />
           ) : page === "overview" ? (
-            <>
-              <div className="page-heading">
-                <div>
-                  <h1>Your reconstruction workspace.</h1>
-                  <p>
-                    Turn overlapping photos into a 3D scene, one run at a time.
-                  </p>
-                </div>
-              </div>
-              <div className="welcome-grid">
-                <section className="hero-card">
-                  <div className="hero-copy">
-                    <h2>
-                      Start with photos. <br />
-                      Explore in 3D.
-                    </h2>
-                    <p>
-                      Import a capture, find the cameras, and train a scene you
-                      can revisit. Each run keeps its own settings and results.
-                    </p>
-                    <Button className="button-light" onClick={beginScene}>
-                      <Plus size={17} />
-                      {state.scenes.length
-                        ? "Create another scene"
-                        : "Create your first scene"}
-                    </Button>
-                    <span className="hero-footnote">
-                      Runs on your system. Your photos stay local.
-                    </span>
-                  </div>
-                  <div className="hero-media">
-                    <div className="preview-label">
-                      <span>Example scene</span>
-                      <span>360° orbit</span>
-                    </div>
-                    <Demo />
-                    <div className="demo-caption">
-                      <span>
-                        <Film size={14} />
-                        Trained Gaussian scene
-                      </span>
-                      <small>Synthetic example · prerecorded orbit</small>
-                    </div>
-                  </div>
-                </section>
+            <Overview
+              scenes={state.scenes}
+              runs={state.runs}
+              trashed={state.trash?.length || 0}
+              ready={state.diagnostic.state === "ready"}
+              gpu={state.diagnostic.checks.find((c: any) => c.id === "gpu")}
+              manage={manage}
+              blocked={blocked}
+              create={beginScene}
+              demo={<Demo />}
+              readiness={
                 <Readiness
                   diagnostic={state.diagnostic}
                   busy={busy}
@@ -670,51 +639,20 @@ export function App() {
                   proceed={() => navigate("scenes")}
                   compact
                 />
-              </div>
-              <section className="journey" aria-label="Reconstruction workflow">
-                <div className="journey-step">
-                  <div className="step-icon">
-                    <FolderOpen />
-                  </div>
-                  <div>
-                    <strong>Import a capture</strong>
-                    <p>Overlapping photos of one object or place.</p>
-                  </div>
-                </div>
-                <div className="journey-step">
-                  <div className="step-icon">
-                    <Aperture />
-                  </div>
-                  <div>
-                    <strong>Reconstruct the scene</strong>
-                    <p>Estimate cameras, then train the Gaussians.</p>
-                  </div>
-                </div>
-                <div className="journey-step">
-                  <div className="step-icon">
-                    <Box />
-                  </div>
-                  <div>
-                    <strong>Review and export</strong>
-                    <p>Compare views, open the viewer, and save a PLY.</p>
-                  </div>
-                </div>
-              </section>
-              <SceneLibrary
-                scenes={state.scenes}
-                runs={state.runs}
-                manage={manage}
-                blocked={blocked}
-                showTrash={() => navigate("trash")}
-                create={beginScene}
-              />
-            </>
+              }
+            />
           ) : page === "scenes" ? (
             <>
-              <PageTitle
-                title="My scenes"
-                text="Keep different captures separate. Try new settings without overwriting a result."
-              />
+              <div className="page-bar">
+                <PageTitle
+                  title="My scenes"
+                  text="Each scene keeps its own photos and runs."
+                />
+                <Button onClick={beginScene}>
+                  <Plus size={16} />
+                  New scene
+                </Button>
+              </div>
               <SceneLibrary
                 scenes={state.scenes}
                 runs={state.runs}
