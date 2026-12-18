@@ -1750,3 +1750,74 @@ describe("overview and scene library", () => {
     expect(screen.getByText("1 of 2 scenes")).toBeVisible();
   });
 });
+
+describe("scene workspace", () => {
+  const photo = (n: number) => ({
+    id: String(n).padStart(32, "0"),
+    name: `photo_${n}.jpg`,
+    width: 400,
+    height: 600,
+    bytes: 1000,
+  });
+  const run = (id: string, status: string, created: string) => ({
+    id,
+    scene_id: sceneId,
+    scene_name: "Vase",
+    status,
+    stage: "train",
+    completed: status === "complete" ? ["verify", "train"] : ["verify"],
+    error: null,
+    created,
+    settings: { steps: 7000, max_size: 1600 },
+  });
+  const open = () => {
+    history.replaceState(null, "", `/#/scenes/${sceneId}`);
+    render(<App />);
+  };
+  const detailRequests = () =>
+    mockApi.mock.calls.filter(([path]) => path.startsWith("/runs/"));
+
+  it("ties the preview and metrics to the completed run they came from", async () => {
+    data.runs = [
+      run("d".repeat(32), "failed", "2026-02-02"),
+      run(runId, "complete", "2026-02-01"),
+    ];
+    runDetail = {
+      renders: ["view_0.png"],
+      metrics: { results: { psnr: 27.171, ssim: 0.8812 } },
+      camera_report: { registered: 12, source_count: 14 },
+    };
+    open();
+    const row = await screen.findByRole("button", { name: /PSNR/ });
+    expect(row).toHaveTextContent("PSNR 27.17 dB");
+    expect(row).toHaveTextContent("Cameras 12/14");
+    expect(row).not.toHaveTextContent("LPIPS");
+    expect(row).toHaveTextContent("Newer runs did not finish.");
+    expect(row.querySelector("img")).toHaveAttribute(
+      "src",
+      `/api/runs/${runId}/render/view_0.png`,
+    );
+    expect(detailRequests()).toHaveLength(1);
+  });
+
+  it("asks for no run detail until a run has completed", async () => {
+    data.runs = [run("d".repeat(32), "failed", "2026-02-02")];
+    open();
+    await screen.findByRole("button", { name: /1600px/ });
+    expect(detailRequests()).toHaveLength(0);
+  });
+
+  it("marks excluded photos and keeps the selected count in the header", async () => {
+    data.scenes[0].images = [photo(1), photo(2), photo(3)];
+    open();
+    expect(
+      await screen.findByText("3 photos, 3 selected · 0 reconstruction runs"),
+    ).toBeVisible();
+    expect(screen.queryByText("Excluded")).toBeNull();
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    expect(
+      screen.getByText("3 photos, 2 selected · 0 reconstruction runs"),
+    ).toBeVisible();
+    expect(screen.getAllByText("Excluded")).toHaveLength(1);
+  });
+});

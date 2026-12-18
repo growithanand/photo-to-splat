@@ -1300,6 +1300,7 @@ function SceneView({
   const importActions = (
     <>
       <Button
+        variant={scene.images.length ? "outline" : undefined}
         onClick={() => folder.current?.click()}
         disabled={importingAnywhere}
       >
@@ -1344,7 +1345,10 @@ function SceneView({
           </Button>
         </div>
       </div>
-      <PageTitle title={scene.name} text={sceneSummary(scene, runs)} />
+      <PageTitle
+        title={scene.name}
+        text={sceneSummary(scene, runs, selected.size)}
+      />
       <Button
         className="settings-jump"
         variant="outline"

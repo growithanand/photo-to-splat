@@ -2087,3 +2087,153 @@ main > .button-ghost {
     min-height: 44px;
   }
 }
+
+/* Scene workspace. */
+.scene-layout.scene-workspace {
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 24px;
+}
+.scene-runs .run-list {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.scene-runs .run-list > button {
+  min-height: 60px;
+  border: 0;
+  border-radius: 0;
+}
+.scene-runs .run-list > button + button {
+  border-top: 1px solid var(--line);
+}
+.scene-runs .run-list > button:focus-visible {
+  outline-offset: -2px;
+}
+.scene-runs .run-list > button:has(.run-result),
+.scene-runs .run-list > button:has(.run-thumb) {
+  background: var(--surface-raised);
+}
+.run-thumb {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 112px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: var(--radius-small);
+  background: var(--inset);
+}
+.run-thumb .render-crop {
+  display: block;
+}
+.run-note {
+  display: block;
+}
+.run-result {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.run-result b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.photo-tile:not(.photo-selected) {
+  border-style: dashed;
+  border-color: var(--line-control);
+}
+.photo-tile:not(.photo-selected) img {
+  opacity: 0.3;
+  filter: grayscale(1);
+}
+.photo-tile em {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+  background: var(--inset);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-style: normal;
+}
+.photo-tile:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Short enough to fit below the page header before any scrolling. */
+.scene-workspace .run-config {
+  max-height: max(420px, calc(100vh - 232px));
+  padding: 16px 16px 0;
+  scroll-padding-bottom: 72px;
+}
+.scene-workspace .run-config .preset-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.scene-workspace .run-config .preset {
+  align-items: flex-start;
+  gap: 6px;
+  padding: 9px 10px;
+}
+.scene-workspace .run-config .preset-custom {
+  grid-column: 1 / -1;
+}
+.scene-workspace .run-config .preset small {
+  font-size: 0.8125rem;
+}
+.scene-workspace .run-config .config-note {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+/* Start stays in reach while the settings above it scroll. */
+.scene-workspace .run-config > .button {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  width: 100%;
+  min-height: 46px;
+  margin: 0 0 16px;
+  font-size: 0.9375rem;
+  box-shadow: 0 8px 0 8px var(--surface);
+}
+/* A blocked button stays beside the reason instead of floating over it. */
+.scene-workspace .run-config > .button:disabled {
+  position: static;
+  box-shadow: none;
+  opacity: 1;
+  background: var(--surface-hover);
+  border-color: var(--line-strong);
+  color: var(--muted);
+}
+
+@media (max-width: 970px) {
+  .scene-layout.scene-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .scene-workspace .run-config {
+    max-height: none;
+  }
+  .scene-workspace .run-config > .button {
+    position: static;
+    box-shadow: none;
+  }
+}
+@media (max-width: 640px) {
+  .run-thumb {
+    width: 72px;
+    height: 72px;
+  }
+  .scene-runs .run-list > button > div {
+    flex-basis: calc(100% - 88px);
+  }
+}

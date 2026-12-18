@@ -6,28 +6,58 @@ import { runPhase } from "./runState";
 export const thumbUrl = (scene: Scene, index: number) =>
   `/api/scenes/${scene.id}/thumb/${scene.images[index].id}`;
 
-/** The first saved comparison image of a completed run, if it has one. */
-function useRender(runId?: string) {
-  const [found, setFound] = useState<{ run: string; file: string } | null>(
-    null,
-  );
+/** A completed run's saved detail, or null until it has been read. */
+export function useRunDetail(runId?: string) {
+  const [found, setFound] = useState<{ id: string; detail: any } | null>(null);
   useEffect(() => {
     if (!runId) return;
     let live = true;
     api(`/runs/${runId}`)
-      .then((run) => {
-        const file = run?.renders?.[0];
-        if (live && file) setFound({ run: runId, file });
+      .then((detail) => {
+        if (live && detail) setFound({ id: runId, detail });
       })
-      // The photo preview stays in place when the run cannot be read.
+      // Photos and the run's own record stay in place when this cannot be read.
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [runId]);
-  return found && found.run === runId
-    ? `/api/runs/${runId}/render/${found.file}`
+  return found && found.id === runId ? found.detail : null;
+}
+
+export const renderUrl = (runId?: string, detail?: any) =>
+  runId && detail?.renders?.[0]
+    ? `/api/runs/${runId}/render/${detail.renders[0]}`
     : null;
+
+/** The rendered half of a saved comparison image, without cropping it. */
+export function RenderCrop({
+  src,
+  alt,
+  onError,
+}: {
+  src: string;
+  alt: string;
+  onError: () => void;
+}) {
+  const [ratio, setRatio] = useState(0);
+  return (
+    // The file holds the reference and the render side by side.
+    <span
+      className={ratio >= 4 / 3 ? "render-crop wide" : "render-crop"}
+      style={ratio ? { aspectRatio: ratio } : { visibility: "hidden" }}
+    >
+      <img
+        src={src}
+        alt={alt}
+        onLoad={({ currentTarget: image }) => {
+          if (image.naturalHeight)
+            setRatio(image.naturalWidth / 2 / image.naturalHeight);
+        }}
+        onError={onError}
+      />
+    </span>
+  );
 }
 
 function Photo({ src }: { src: string }) {
@@ -52,27 +82,17 @@ export function ScenePreview({
   completed?: Run;
   photos?: number;
 }) {
-  const render = useRender(completed?.id);
-  const [ratio, setRatio] = useState(0);
+  const detail = useRunDetail(completed?.id);
+  const render = renderUrl(completed?.id, detail);
   const [broken, setBroken] = useState("");
   if (render && render !== broken)
     return (
       <div className="preview-frame">
-        {/* The file holds the reference and the render side by side. */}
-        <div
-          className={ratio >= 4 / 3 ? "render-crop wide" : "render-crop"}
-          style={ratio ? { aspectRatio: ratio } : { visibility: "hidden" }}
-        >
-          <img
-            src={render}
-            alt={`Rendered view of ${scene.name}`}
-            onLoad={({ currentTarget: image }) => {
-              if (image.naturalHeight)
-                setRatio(image.naturalWidth / 2 / image.naturalHeight);
-            }}
-            onError={() => setBroken(render)}
-          />
-        </div>
+        <RenderCrop
+          src={render}
+          alt={`Rendered view of ${scene.name}`}
+          onError={() => setBroken(render)}
+        />
         <span className="preview-kind">Rendered view</span>
       </div>
     );

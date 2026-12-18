@@ -11,6 +11,7 @@ import {
 import type { Run, Scene } from "./api";
 import { Button, cn } from "./components/ui";
 import { active, runLabel } from "./SceneLibrary";
+import { RenderCrop, renderUrl, useRunDetail } from "./sceneMedia";
 
 import { plural } from "./labels";
 
@@ -18,10 +19,12 @@ import { plural } from "./labels";
 export const PHOTO_PREVIEW = 12;
 const RUN_PREVIEW = 3;
 
-export function sceneSummary(scene: Scene, runs: Run[]) {
+export function sceneSummary(scene: Scene, runs: Run[], selected: number) {
   const completed = runs.filter((run) => run.status === "complete").length;
+  const total = scene.images.length;
   const parts = [
-    plural(scene.images.length, "photo"),
+    plural(total, "photo") +
+      (total ? `, ${selected.toLocaleString()} selected` : ""),
     plural(runs.length, "reconstruction run"),
   ];
   if (completed) parts.push(`${completed} ready to explore`);
@@ -36,6 +39,24 @@ function RunIcon({ run }: { run: Run }) {
   return <CircleAlert size={20} />;
 }
 
+// Only values the run actually recorded are listed.
+function resultFacts(detail: any) {
+  const { psnr, ssim, lpips } = detail?.metrics?.results || {};
+  const { registered, source_count } = detail?.camera_report || {};
+  const known = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value);
+  return [
+    known(psnr) && ["PSNR", `${psnr.toFixed(2)} dB`],
+    known(ssim) && ["SSIM", ssim.toFixed(3)],
+    known(lpips) && ["LPIPS", lpips.toFixed(3)],
+    known(registered) &&
+      known(source_count) && [
+        "Cameras",
+        `${registered.toLocaleString()}/${source_count.toLocaleString()}`,
+      ],
+  ].filter(Boolean) as string[][];
+}
+
 export function RunHistory({
   runs,
   openRun,
@@ -46,6 +67,11 @@ export function RunHistory({
   const [expanded, setExpanded] = useState(false);
   // Runs arrive newest first. Never fold away active work or the latest result.
   const latestResult = runs.find((run) => run.status === "complete");
+  const detail = useRunDetail(latestResult?.id);
+  const [broken, setBroken] = useState("");
+  const render = renderUrl(latestResult?.id, detail);
+  const facts = resultFacts(detail);
+  const newer = latestResult ? runs.slice(0, runs.indexOf(latestResult)) : [];
   const visible = expanded
     ? runs
     : runs.filter(
@@ -77,15 +103,41 @@ export function RunHistory({
               className={`run-row run-${run.status}`}
               onClick={() => openRun(run.id)}
             >
-              <span className="icon-box">
-                <RunIcon run={run} />
-              </span>
+              {run === latestResult && render && render !== broken ? (
+                <span className="run-thumb">
+                  <RenderCrop
+                    src={render}
+                    alt=""
+                    onError={() => setBroken(render)}
+                  />
+                </span>
+              ) : (
+                <span className="icon-box">
+                  <RunIcon run={run} />
+                </span>
+              )}
               <div>
                 <strong>
                   {run.settings.steps.toLocaleString()} steps ·{" "}
                   {run.settings.max_size}px
                 </strong>
                 <small>{new Date(run.created).toLocaleString()}</small>
+                {run === latestResult && newer.length > 0 && (
+                  <small className="run-note">
+                    {newer.some(active)
+                      ? "Latest completed result. A newer run is in progress."
+                      : "Latest completed result. Newer runs did not finish."}
+                  </small>
+                )}
+                {run === latestResult && facts.length > 0 && (
+                  <span className="run-result">
+                    {facts.map(([label, value]) => (
+                      <span key={label}>
+                        {label} <b>{value}</b>
+                      </span>
+                    ))}
+                  </span>
+                )}
               </div>
               <span className="badge run-badge">{runLabel(run)}</span>
               <span className="run-open">
@@ -191,6 +243,9 @@ export function PhotoCollection({
                   src={`/api/scenes/${scene.id}/thumb/${photo.id}`}
                   alt={photo.name}
                 />
+                {!selected.has(photo.id) && (
+                  <em aria-hidden="true">Excluded</em>
+                )}
                 <input
                   type="checkbox"
                   checked={selected.has(photo.id)}
