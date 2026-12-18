@@ -42,7 +42,11 @@ import { SceneLibrary, TrashView, active, statusLabel } from "./SceneLibrary";
 import { readDraft, saveDraft } from "./drafts";
 import { getActivity, type Activity } from "./activity";
 import { SetupContent } from "./SetupPanel";
-import { CompletedResults } from "./CompletedResults";
+import {
+  CompletedResults,
+  RunComparison,
+  RunMetrics,
+} from "./CompletedResults";
 import { ImportStatus } from "./ImportStatus";
 import { RunConfig, type Settings } from "./RunConfig";
 import { startBlockers } from "./readiness";
@@ -1498,7 +1502,7 @@ function RunView({ id, state, act, back, acting }: any) {
       {viewer && (
         <div className="viewer-link">
           <p>Allow a few seconds for the model to load.</p>
-          <a href={viewer} target="_blank" rel="noreferrer">
+          <a className="button" href={viewer} target="_blank" rel="noreferrer">
             Open interactive scene <ExternalLink size={14} />
           </a>
           <Button
@@ -1561,9 +1565,9 @@ function RunView({ id, state, act, back, acting }: any) {
           onViewChange={setRender}
           actions={
             <div className="run-actions">
-              {manifestLink}
               {run.completed.includes("train") && viewerControls}
               {downloadPly}
+              {manifestLink}
             </div>
           }
         />
@@ -1617,98 +1621,44 @@ function RunView({ id, state, act, back, acting }: any) {
           </div>
           {stageDetails}
         </section>
-        <aside className="card results-card">
-          <h3>Explore or export</h3>
-          {run.completed.includes("train") ? (
-            <>
-              <p>
-                Open the GPU viewer after queued work finishes. It starts at a
-                clear 1600px preview.
-              </p>
-              {viewerControls}
-            </>
-          ) : (
-            <div className="result-placeholder">
-              <Box size={40} />
-              <p>Your interactive scene will be available after training.</p>
-            </div>
-          )}
-          {downloadPly}
-          <p className="small muted">
-            A Gaussian PLY is a splat representation. Mesh extraction and
-            physical measurements are outside this version.
-          </p>
-          {manifestLink}
+        <aside className="run-rail">
+          <div className="card results-card">
+            <h3>Explore or export</h3>
+            {run.completed.includes("train") ? (
+              <>
+                <p>
+                  Open the GPU viewer after queued work finishes. It starts at a
+                  clear 1600px preview.
+                </p>
+                {viewerControls}
+              </>
+            ) : (
+              <div className="result-placeholder">
+                <Box size={24} aria-hidden="true" />
+                <p>Your interactive scene will be available after training.</p>
+              </div>
+            )}
+            {downloadPly}
+            <p className="small muted">
+              A Gaussian PLY is a splat representation. Mesh extraction and
+              physical measurements are outside this version.
+            </p>
+            {manifestLink}
+          </div>
+          <RunMetrics run={run} />
         </aside>
       </div>
-      {run.camera_report && (
-        <div className="metric-row">
-          <Metric
-            value={`${run.camera_report.registered}/${run.camera_report.source_count}`}
-            label="Photos registered"
-          />
-          <Metric
-            value={run.camera_report.points.toLocaleString()}
-            label="Sparse 3D points"
-          />
-          <Metric
-            value={`${run.camera_report.mean_reprojection_error.toFixed(2)} px`}
-            label="Mean reprojection error"
-          />
-          {run.metrics && (
-            <Metric
-              value={`${run.metrics.results.psnr.toFixed(2)} dB`}
-              label="Held-out PSNR · whole image"
-            />
-          )}
-        </div>
-      )}
       {run.renders?.length > 0 && (
-        <section className="library">
-          <div className="section-heading">
-            <div>
-              <h2>How close did we get?</h2>
-              <p>
-                Left: held-out reference. Right: reconstruction. These photos
-                were excluded from photometric training.
-              </p>
-            </div>
-            <select
-              aria-label="Comparison viewpoint"
-              value={render}
-              onChange={(e) => setRender(+e.target.value)}
-            >
-              {run.renders.map((_: any, i: number) => (
-                <option key={i} value={i}>
-                  View {i + 1}
-                </option>
-              ))}
-            </select>
-          </div>
-          <img
-            className="comparison"
-            src={`/api/runs/${id}/render/${run.renders[render]}`}
-            alt="Held-out photograph on the left and Gaussian reconstruction on the right"
-          />
-          <p className="small muted">
-            Camera estimation uses the full capture. These comparisons measure
-            appearance near captured viewpoints, not dimensional accuracy or
-            unseen geometry.
-          </p>
-        </section>
+        <RunComparison
+          id={id}
+          renders={run.renders}
+          view={render}
+          onViewChange={setRender}
+        />
       )}
     </>
   );
 }
-function Metric({ value, label }: any) {
-  return (
-    <div className="metric card">
-      <strong>{value}</strong>
-      <span>{label}</span>
-    </div>
-  );
-}
-
 function RuntimeSettings({ state, act, acting }: any) {
   const activity = getActivity(state);
   const [options, setOptions] = useState(state.settings.runtime);

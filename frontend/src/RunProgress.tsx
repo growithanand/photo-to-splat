@@ -126,6 +126,8 @@ export function RunStatus({
       formatTime(run.stopped_at),
     ]);
   const hint = phase === "failed" ? failureHint(run.error) : "";
+  // The stage being worked on, or where it ended, is read first.
+  const leadsWithStage = facts[0] && facts[0][0] !== "Completed stages";
   return (
     <section
       className={cn("card run-state", `run-state-${phase}`)}
@@ -167,7 +169,7 @@ export function RunStatus({
               <RefreshCw size={16} />
               Resume run
             </Button>
-            <a className="button button-ghost" href={sceneLink(run.scene_id)}>
+            <a className="button button-outline" href={sceneLink(run.scene_id)}>
               Set up a new run
             </a>
           </>
@@ -199,8 +201,11 @@ export function RunStatus({
       )}
       {facts.length > 0 && (
         <dl className="run-facts">
-          {facts.map(([term, value]) => (
-            <div key={term}>
+          {facts.map(([term, value], index) => (
+            <div
+              key={term}
+              className={leadsWithStage && !index ? "run-fact-lead" : undefined}
+            >
               <dt>{term}</dt>
               <dd>{value}</dd>
             </div>
@@ -251,9 +256,7 @@ export function StageList({ run, stages }: { run: any; stages: Stage[] }) {
             </span>
             <div>
               <strong>{stage.label}</strong>
-              <small className={marked ? undefined : "sr-only"}>
-                {stageStateLabel[state]}
-              </small>
+              <small>{stageStateLabel[state]}</small>
             </div>
           </li>
         );
@@ -316,12 +319,12 @@ export function StageLog({
   }, [log]);
   return (
     <div className="stage-log">
-      <Button variant="ghost" aria-expanded={open} onClick={onToggle}>
+      <Button variant="outline" aria-expanded={open} onClick={onToggle}>
         <Terminal size={16} />
         {open ? "Hide" : "Show"} stage log
       </Button>
       {open && (
-        <div>
+        <div className="stage-log-panel">
           <label className="field-label">
             Stage log
             <select

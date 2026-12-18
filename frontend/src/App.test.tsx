@@ -967,7 +967,7 @@ describe("run results", () => {
     runDetail = { camera_report: evaluation.camera_report };
     open(status, "train");
     const stages = await screen.findByRole("list", { name: "Pipeline stages" });
-    expect(precedes(stages, screen.getByText("Photos registered"))).toBe(true);
+    expect(precedes(stages, screen.getByText("Cameras registered"))).toBe(true);
     const heading = screen.getByRole("heading", { name: title });
     expect(precedes(heading, stages)).toBe(true);
     expect(screen.queryByText("SSIM")).not.toBeInTheDocument();
@@ -976,6 +976,49 @@ describe("run results", () => {
       : "Resume run";
     const button = screen.getByRole("button", { name: action });
     expect(precedes(button, stages)).toBe(true);
+  });
+
+  it("keeps image quality apart from camera estimation", async () => {
+    runDetail = evaluation;
+    open("complete");
+    const group = async (name: string) =>
+      within(
+        (await screen.findByRole("heading", { name })).parentElement!,
+      ).getAllByRole("term");
+    expect((await group("Image quality")).map((e) => e.textContent)).toEqual([
+      "PSNR",
+      "SSIM",
+      "LPIPS",
+    ]);
+    expect(
+      (await group("Camera estimation")).map((e) => e.textContent),
+    ).toEqual(["Cameras registered", "Sparse 3D points", "Reprojection error"]);
+  });
+
+  it("shows the partial results an unfinished run actually wrote", async () => {
+    // Export can fail after evaluation and rendering have finished.
+    runDetail = {
+      camera_report: { registered: 3 },
+      metrics: { results: { psnr: 21.5 } },
+      renders: ["eval_img_0000.png"],
+    };
+    open("failed", "export");
+    expect((await metric("PSNR")).getByText("21.50 dB")).toBeVisible();
+    expect((await metric("SSIM")).getByText("Not available")).toBeVisible();
+    expect(
+      (await metric("Cameras registered")).getByText("Not available"),
+    ).toBeVisible();
+    expect(screen.getByAltText("Reference view 1")).toBeVisible();
+    expect(screen.getByAltText("Rendered view 1")).toBeVisible();
+  });
+
+  it("leaves out statistics an unfinished run has not written", async () => {
+    open("running", "train");
+    await screen.findByRole("list", { name: "Pipeline stages" });
+    expect(
+      screen.queryByRole("region", { name: "Reconstruction metrics" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /view/ })).not.toBeInTheDocument();
   });
 });
 
@@ -1512,6 +1555,10 @@ describe("run states", () => {
     expect(current).toHaveTextContent("Active now");
     expect(current).toHaveAttribute("aria-current", "step");
     expect(waiting).toHaveTextContent("Not started");
+    for (const row of [done, current, waiting])
+      expect(row.querySelector("small")).not.toHaveClass("sr-only");
+    expect(fact("Current stage")).toHaveClass("run-fact-lead");
+    expect(fact("Completed stages")).not.toHaveClass("run-fact-lead");
     expect(fact("Current stage")).toHaveTextContent("stage 2 of 3");
     expect(fact("Completed stages")).toHaveTextContent("1 of 3 · 2 stages");
   });

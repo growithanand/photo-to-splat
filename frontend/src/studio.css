@@ -1127,42 +1127,47 @@ summary {
   order: 1;
   flex-basis: 100%;
 }
-.run-metrics {
+/* Evaluation: the two views take the room, the numbers sit beside them. */
+.run-evaluation {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 18px;
-  margin: 0;
-  padding: 16px 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
-.run-metrics dt {
-  color: var(--muted);
-  font-size: 0.875rem;
+.run-actions > .button {
+  min-height: 44px;
 }
-.run-metrics dd {
-  margin: 0;
-}
-.run-metric-value {
-  color: var(--ink);
-  font-size: 1.625rem;
-  font-variant-numeric: tabular-nums;
-}
-.run-metric-missing {
-  color: var(--muted);
-  font-size: 1rem;
-  line-height: 2.4375rem;
-}
-.run-metric-hint {
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.4;
+.run-actions .viewer-link a.button {
+  display: inline-flex;
+  min-height: 44px;
+  margin: 8px 12px 0 0;
+  color: var(--on-accent);
 }
 .run-comparison {
-  margin-top: 14px;
+  min-width: 0;
+}
+.run-comparison .section-heading,
+.comparison-pair,
+.run-comparison-note {
+  /* Capped by height so a whole view fits on screen, and centred as one unit. */
+  max-width: max(560px, calc((100vh - 270px) * var(--pair-ratio)));
+  margin-left: auto;
+  margin-right: auto;
+}
+.run-comparison .section-heading {
+  margin-top: 0;
+  margin-bottom: 8px;
+}
+.run-comparison:not(:has(.comparison-pair)) .section-heading {
+  max-width: none;
+}
+.run-comparison h2 {
+  font-size: 1.125rem;
 }
 .run-view-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
 }
 .run-view-controls select {
   width: auto;
@@ -1171,10 +1176,7 @@ summary {
 .comparison-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  /* Cap the height so both views stay mostly within the first screen. */
-  max-width: max(640px, calc((100vh - 440px) * var(--pair-ratio)));
-  margin: 10px auto 0;
+  gap: 8px;
 }
 .comparison-pair figure {
   position: relative;
@@ -1186,7 +1188,7 @@ summary {
   left: 10px;
   z-index: 1;
   padding: 3px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-small);
   background: rgb(10 15 24 / 82%);
   color: var(--ink);
   font-size: 0.875rem;
@@ -1195,7 +1197,7 @@ summary {
 .comparison-crop {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
 }
 .comparison-crop img {
   width: 200%;
@@ -1209,6 +1211,61 @@ summary {
   text-align: center;
   margin-top: 10px;
 }
+.run-rail {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+.run-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 18px 32px;
+  padding: 16px 18px;
+}
+.run-metric-group h2 {
+  font-size: 0.9375rem;
+  margin: 0;
+}
+.run-metric-group > p {
+  margin: 3px 0 6px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.run-metric-group dl {
+  margin: 0;
+}
+.run-metric-group dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  align-items: baseline;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.run-metric-group dt {
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+.run-metric-group dd {
+  margin: 0;
+}
+.run-metric-value {
+  color: var(--ink);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.run-metric-missing {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.run-metric-hint {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
 .run-technical {
   margin-top: 30px;
 }
@@ -1219,27 +1276,39 @@ summary {
 .run-technical .pipeline-stage::after {
   display: none;
 }
-@media (max-width: 1279px) {
-  .run-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+/* Every stage of a finished run is complete, so the word is not repeated. */
+.run-technical .pipeline-stage small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* The rail needs views to sit beside; without them the numbers span the page. */
+@media (min-width: 1200px) {
+  .run-evaluation:has(.comparison-pair) {
+    grid-template-columns: minmax(0, 1fr) 268px;
+  }
+  .run-evaluation:has(.comparison-pair) .run-metrics {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 640px) {
   .run-actions {
     justify-content: flex-start;
+    width: 100%;
   }
-  .run-actions > .text-link {
-    order: 2;
-  }
-  .run-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 14px;
-  }
-  .run-metric-value {
-    font-size: 1.375rem;
+  .run-actions > .button,
+  .run-actions .viewer-link a.button {
+    width: 100%;
   }
   .comparison-pair {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .run-comparison .section-heading,
+  .comparison-pair,
+  .run-comparison-note {
     max-width: none;
   }
   .run-technical .pipeline-stages {
@@ -2235,5 +2304,140 @@ main > .button-ghost {
   }
   .scene-runs .run-list > button > div {
     flex-basis: calc(100% - 88px);
+  }
+}
+
+/* Monitoring: current stage first, every stage labelled, logs in one panel. */
+.run-state .run-reason {
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+.run-state-failed .run-reason {
+  border-left-color: var(--danger);
+}
+.run-facts > .run-fact-lead {
+  grid-column: 1 / -1;
+}
+.run-facts > .run-fact-lead dd {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.run-layout {
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+.run-layout .pipeline-card,
+.run-layout .results-card {
+  padding: 18px 20px;
+}
+.run-layout .results-card > p {
+  margin: 8px 0;
+}
+.run-layout .result-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  text-align: left;
+}
+.run-layout .result-placeholder svg {
+  margin: 0;
+  flex-shrink: 0;
+}
+.run-layout .result-placeholder p {
+  margin: 0;
+}
+.run-layout .results-card .button {
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0;
+}
+.run-layout + .run-comparison {
+  margin-top: 28px;
+}
+/* Below the stages, a view only needs to fit the screen once scrolled to. */
+@media (min-width: 641px) {
+  .run-layout + .run-comparison .section-heading,
+  .run-layout + .run-comparison .comparison-pair,
+  .run-layout + .run-comparison .run-comparison-note {
+    max-width: max(560px, calc((100vh - 96px) * var(--pair-ratio)));
+  }
+}
+.run-layout .pipeline-stages {
+  margin: 8px 0 14px;
+}
+.run-layout .pipeline-stage {
+  padding: 8px 0;
+}
+.run-layout .pipeline-stage > div {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.run-layout .pipeline-stage:not(:last-child)::after {
+  top: 34px;
+  height: 16px;
+}
+.run-layout .pipeline-stage.current {
+  margin: 0 -10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+.run-layout .pipeline-stage.current::after {
+  left: 22px;
+}
+.pipeline-stage strong {
+  font-size: 0.875rem;
+}
+.pipeline-stage small {
+  margin-top: 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.pipeline-stage.done small,
+.pipeline-stage.current small {
+  color: inherit;
+}
+.stage-log-panel {
+  margin-top: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+}
+.stage-log-panel .field-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--surface-raised);
+}
+.stage-log-panel select {
+  width: auto;
+  max-width: 100%;
+  margin: 0;
+}
+.stage-log-panel .log {
+  max-height: min(60vh, 520px);
+  margin: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.8125rem;
+}
+.stage-log-panel .log:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 970px) {
+  .run-layout {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
