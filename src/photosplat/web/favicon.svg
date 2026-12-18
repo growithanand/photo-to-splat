@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#b8c6ff"/>
+  <rect width="32" height="32" rx="8" fill="#8fc6d8"/>
   <!-- Aperture mark from Lucide (ISC), as used in the application header. -->
-  <g transform="translate(4 4)" fill="none" stroke="#1d2946" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <g transform="translate(4 4)" fill="none" stroke="#0e2028" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="10"/>
     <path d="m14.31 8 5.74 9.94M9.69 8h11.48m-13.79 4 5.74-9.94M9.69 16 3.95 6.06M14.31 16H2.83m13.79-4-5.74 9.94"/>
   </g>

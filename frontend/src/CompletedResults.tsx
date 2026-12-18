@@ -75,7 +75,6 @@ export function CompletedResults({
       <header className="run-header">
         <div>
           <div className="run-status">
-            <span className="eyebrow">RECONSTRUCTION RUN</span>
             <span className="badge badge-green">{status}</span>
           </div>
           <h1>{run.scene_name}</h1>

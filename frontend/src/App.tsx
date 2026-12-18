@@ -23,7 +23,6 @@ import {
   RefreshCw,
   Settings2,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Upload,
   X,
@@ -355,10 +354,9 @@ export function App() {
           </span>
           <span>
             photo<span className="brand-light">to</span>splat
-            <small>LOCAL RECONSTRUCTION STUDIO</small>
+            <small>Local reconstruction studio</small>
           </span>
         </a>
-        <div className="sidebar-label">YOUR WORKSPACE</div>
         <nav aria-label="Main navigation">
           {[
             { id: "overview", label: "Overview", icon: Box },
@@ -385,11 +383,6 @@ export function App() {
             </button>
           ))}
         </nav>
-        <div className="sidebar-note">
-          <ShieldCheck size={22} />
-          <strong>Local by default.</strong>
-          <p>Photos, checkpoints, and results stay in your workspace.</p>
-        </div>
         <button
           className={cn("nav-item help-nav", page === "help" && "selected")}
           onClick={() => navigate("help")}
@@ -446,11 +439,14 @@ export function App() {
             </ol>
           </nav>
           <div className="topbar-right">
-            <span className="privacy">
+            <span
+              className="privacy"
+              title="Photos, checkpoints, and results stay in your workspace."
+            >
               <ShieldCheck size={15} />
               Local processing
             </span>
-            <Button size="small" onClick={beginScene}>
+            <Button variant="outline" size="small" onClick={beginScene}>
               <Plus size={16} />
               New scene
             </Button>
@@ -624,7 +620,6 @@ export function App() {
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">RECONSTRUCTION STUDIO</div>
                   <h1>Your reconstruction workspace.</h1>
                   <p>
                     Turn overlapping photos into a 3D scene, one run at a time.
@@ -634,10 +629,6 @@ export function App() {
               <div className="welcome-grid">
                 <section className="hero-card">
                   <div className="hero-copy">
-                    <span className="hero-pill">
-                      <Sparkles size={14} />
-                      PHOTOS TO GAUSSIANS
-                    </span>
                     <h2>
                       Start with photos. <br />
                       Explore in 3D.
@@ -658,7 +649,7 @@ export function App() {
                   </div>
                   <div className="hero-media">
                     <div className="preview-label">
-                      <span>EXAMPLE SCENE</span>
+                      <span>Example scene</span>
                       <span>360° orbit</span>
                     </div>
                     <Demo />
@@ -721,7 +712,6 @@ export function App() {
           ) : page === "scenes" ? (
             <>
               <PageTitle
-                eyebrow="YOUR COLLECTION"
                 title="My scenes"
                 text="Keep different captures separate. Try new settings without overwriting a result."
               />
@@ -737,7 +727,6 @@ export function App() {
           ) : page === "hardware" ? (
             <>
               <PageTitle
-                eyebrow="SYSTEM AND TOOLS"
                 title="Your reconstruction environment."
                 text="Check this computer once, then reuse its tools across your scenes."
               />
@@ -776,7 +765,6 @@ export function App() {
           ) : page === "trash" ? (
             <>
               <PageTitle
-                eyebrow="A PLACE TO RECOVER"
                 title="Deleted scenes"
                 text="Restore a scene with its photos, settings, and saved reconstructions."
               />
@@ -1097,18 +1085,9 @@ function Demo() {
   );
 }
 
-function PageTitle({
-  eyebrow,
-  title,
-  text,
-}: {
-  eyebrow: string;
-  title: string;
-  text: string;
-}) {
+function PageTitle({ title, text }: { title: string; text: string }) {
   return (
     <div className="page-heading">
-      <div className="eyebrow">{eyebrow}</div>
       <h1>{title}</h1>
       <p>{text}</p>
     </div>
@@ -1158,7 +1137,7 @@ function Readiness({
           <span className="icon-box">
             <Cpu size={21} />
           </span>
-          <span className="readiness-label">SYSTEM STATUS</span>
+          <span className="readiness-label">System status</span>
         </div>
         <span
           className={cn("badge", d.verified ? "badge-green" : "badge-neutral")}
@@ -1427,11 +1406,7 @@ function SceneView({
           </Button>
         </div>
       </div>
-      <PageTitle
-        eyebrow="SCENE WORKSPACE"
-        title={scene.name}
-        text={sceneSummary(scene, runs)}
-      />
+      <PageTitle title={scene.name} text={sceneSummary(scene, runs)} />
       <Button
         className="settings-jump"
         variant="outline"
@@ -1673,7 +1648,6 @@ function RunView({ id, state, act, back, acting }: any) {
       )}
       <header className="run-header">
         <div>
-          <div className="eyebrow">RECONSTRUCTION RUN</div>
           <h1>{run.scene_name}</h1>
           <p>
             {run.images.length} selected photos ·{" "}
@@ -1702,7 +1676,6 @@ function RunView({ id, state, act, back, acting }: any) {
           {stageDetails}
         </section>
         <aside className="card results-card">
-          <div className="eyebrow">YOUR SAVED RESULT</div>
           <h3>Explore or export</h3>
           {run.completed.includes("train") ? (
             <>
@@ -1870,7 +1843,6 @@ function Storage({ state, act, importing, acting }: any) {
   return (
     <>
       <PageTitle
-        eyebrow="WORKSPACE FILES"
         title="Workspace storage."
         text={
           container
@@ -2083,7 +2055,6 @@ function Help() {
   return (
     <>
       <PageTitle
-        eyebrow="PIPELINE GUIDE"
         title="How reconstruction works."
         text="Follow the steps from a photo set to camera poses, trained Gaussians, and a saved scene."
       />
