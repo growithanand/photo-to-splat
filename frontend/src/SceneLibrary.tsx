@@ -225,24 +225,7 @@ export function TrashView({
   blocked: string;
 }) {
   return (
-    <section className="card trash-panel" aria-label="Deleted scenes">
-      <div className="section-heading">
-        <div>
-          <h2>
-            Trash <span className="count-chip">{scenes.length}</span>
-          </h2>
-          <p>Restore a scene, or permanently remove its workspace files.</p>
-        </div>
-        <Button
-          variant="danger"
-          size="small"
-          disabled={pending || !scenes.length || !!blocked}
-          onClick={() => purge([...scenes])}
-        >
-          <Trash2 size={16} />
-          Empty Trash
-        </Button>
-      </div>
+    <section className="trash-panel" aria-label="Deleted scenes">
       {blocked && <p className="inline-error">{blocked}</p>}
       {!scenes.length ? (
         <div className="empty-library">
@@ -257,14 +240,15 @@ export function TrashView({
         </div>
       ) : (
         <>
+          <h2>{plural(scenes.length, "scene")} in Trash</h2>
           <p className="muted">
-            Scenes in Trash keep their imported photos, run history, and
-            results. They still use disk space.
+            Their imported photos, run history and results are kept, and still
+            use disk space.
           </p>
-          <div className="trash-list">
+          <ul className="trash-list">
             {scenes.map((scene) => (
-              <article key={scene.id}>
-                <FolderOpen size={24} />
+              <li key={scene.id}>
+                <FolderOpen size={24} aria-hidden="true" />
                 <div>
                   <h3>{scene.name}</h3>
                   <p>
@@ -282,6 +266,7 @@ export function TrashView({
                 <div className="trash-actions">
                   <Button
                     variant="outline"
+                    className="restore-action"
                     disabled={pending || scene.purging}
                     onClick={() => restore(scene)}
                     aria-label={`Restore ${scene.name}`}
@@ -300,11 +285,26 @@ export function TrashView({
                     {scene.purging ? "Retry deletion" : "Delete permanently"}
                   </Button>
                 </div>
-              </article>
+              </li>
             ))}
-          </div>
+          </ul>
         </>
       )}
+      <div className="trash-danger">
+        <p>
+          Emptying Trash permanently removes every scene in it, with its files.
+          This cannot be undone.
+        </p>
+        <Button
+          variant="outline"
+          className="empty-trash"
+          disabled={pending || !scenes.length || !!blocked}
+          onClick={() => purge([...scenes])}
+        >
+          <Trash2 size={16} />
+          Empty Trash
+        </Button>
+      </div>
     </section>
   );
 }

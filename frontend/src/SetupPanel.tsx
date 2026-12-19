@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  CircleAlert,
+  CircleDashed,
+  CircleX,
   Download,
   Loader2,
   Play,
@@ -12,6 +15,74 @@ import {
 import { api, type State } from "./api";
 import { Button, Modal } from "./components/ui";
 import { getActivity } from "./activity";
+
+const CHECK_STATES: Record<string, string> = {
+  ready: "Ready",
+  missing: "Missing",
+  attention: "Needs attention",
+  unsupported: "Not supported",
+};
+
+const TOOL_IDS = ["colmap", "training", "compiler"];
+
+function detail(check: any) {
+  if (check.id === "gpu" && check.state === "ready") {
+    const [name, total, driver] = String(check.detail || "").split(",");
+    const memory = Number.parseFloat(total) / 1024;
+    return [
+      name.trim().replace(/^NVIDIA /, ""),
+      Number.isFinite(memory) ? `${memory.toFixed(1)} GiB VRAM` : "",
+      driver ? `driver ${driver.trim()}` : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  }
+  // A failed probe's raw output is long; the hint says what to do instead.
+  return check.state === "ready" || check.id === "storage" ? check.detail : "";
+}
+
+function EnvironmentChecks({ checks }: { checks: any[] }) {
+  const groups = [
+    {
+      title: "Reconstruction tools",
+      rows: checks.filter((check) => TOOL_IDS.includes(check.id)),
+    },
+    {
+      title: "This computer",
+      rows: checks.filter((check) => !TOOL_IDS.includes(check.id)),
+    },
+  ].filter((group) => group.rows.length);
+  return (
+    <div className="env-checks">
+      {groups.map((group) => (
+        <section key={group.title} aria-label={group.title}>
+          <h3>{group.title}</h3>
+          <ul>
+            {group.rows.map((check) => (
+              <li key={check.id} className={`env-${check.state}`}>
+                {check.state === "ready" ? (
+                  <CheckCircle2 size={17} aria-hidden="true" />
+                ) : check.state === "unsupported" ? (
+                  <CircleX size={17} aria-hidden="true" />
+                ) : (
+                  <CircleAlert size={17} aria-hidden="true" />
+                )}
+                <strong>{check.name}</strong>
+                <span className="env-state">
+                  {CHECK_STATES[check.state] || "Not checked"}
+                </span>
+                {detail(check) && <small>{detail(check)}</small>}
+                {check.state !== "ready" && check.hint && (
+                  <small>{check.hint}</small>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export function SetupContent({
   state,
@@ -87,6 +158,11 @@ export function SetupContent({
       gate.current = false;
     }
   };
+  const log = logVisible && (
+    <pre className="log" aria-label="Installation log">
+      {setupLog || "Waiting for installation output…"}
+    </pre>
+  );
   const title = running
     ? "Installing the selected tools…"
     : checking
@@ -107,57 +183,111 @@ export function SetupContent({
                     ? "Install the missing reconstruction tools."
                     : "Check your custom environment paths.";
 
+  // "Ready" is only ever the backend's own verdict.
+  const [tone, badge] = running
+    ? ["busy", "Installing"]
+    : checking
+      ? ["busy", "Checking"]
+      : unsupported
+        ? ["unavailable", "Unavailable"]
+        : storageProblem || d.verification_error || d.error
+          ? ["attention", "Attention required"]
+          : d.state === "ready" && d.verified
+            ? ["ready", "Verified"]
+            : d.state === "attention"
+              ? ["attention", "Attention required"]
+              : installed
+                ? ["unverified", "Not verified"]
+                : ["unavailable", "Not set up"];
+
   return (
     <section className="setup-content setup-panel">
-      <div className="setup-status" role="status">
-        <span className="icon-box">
-          {checking || running ? (
-            <Loader2 className="spin" size={22} />
-          ) : installed && d.verified ? (
-            <CheckCircle2 size={22} />
+      <div className={`setup-banner setup-${tone}`}>
+        <div className="setup-status" role="status">
+          {tone === "busy" ? (
+            <Loader2 className="spin" size={28} aria-hidden="true" />
+          ) : tone === "ready" ? (
+            <CheckCircle2 size={28} aria-hidden="true" />
+          ) : tone === "unverified" ? (
+            <CircleDashed size={28} aria-hidden="true" />
+          ) : tone === "unavailable" ? (
+            <CircleX size={28} aria-hidden="true" />
           ) : (
-            <Settings2 size={22} />
+            <CircleAlert size={28} aria-hidden="true" />
           )}
-        </span>
-        <div>
-          <h3>{title}</h3>
-          <p className="muted">
-            {running
-              ? "Keep the app running. Existing environments are reused where possible."
-              : checking
-                ? "We look for tools already on this computer before offering installation."
-                : unsupported
-                  ? container
-                    ? "Check Docker GPU access and the host NVIDIA driver. The image supplies the reconstruction tools."
-                    : "Check the platform and NVIDIA-driver results. Installing Python packages will not resolve those prerequisites."
-                  : storageProblem
-                    ? "Choose a workspace with more free space. Your installed tools do not need reinstalling."
-                    : installed && d.verified
-                      ? "Use this setup for every scene. No installation is needed."
-                      : installed
-                        ? d.verification_error
-                          ? "The GPU execution test failed. Review the error and retry the test; reinstalling is not the default next step."
-                          : d.verification_changed
-                            ? "Your environment changed since the last GPU test. Verify the current setup before reconstructing."
-                            : "Run the Gaussian render and gradient test once to confirm this environment works."
-                        : container
-                          ? "Use the GPU image and recreate the container from a tested version. Tool installation is handled when the image is built."
-                          : !missingTools
-                            ? "Review the check error and retry tool detection before deciding whether installation is needed."
-                            : managed
-                              ? "Only the components below need setup. Installed components are kept."
-                              : "Fix the selected paths under Advanced / maintenance, or clear them to use managed tools. Managed setup does not replace custom environments."}
-          </p>
-          {installed && d.verified_at && (
-            <p className="small muted">
-              Last GPU test: {new Date(d.verified_at).toLocaleString()}
-              {d.verified
-                ? ". Current environment matches that test."
-                : ". Last attempt failed."}
+          <div>
+            <span className="setup-badge">{badge}</span>
+            <h2>{title}</h2>
+            <p className="muted">
+              {running
+                ? "Keep the app running. Existing environments are reused where possible."
+                : checking
+                  ? "Looking for tools already on this computer before offering installation."
+                  : unsupported
+                    ? container
+                      ? "Check Docker GPU access and the host NVIDIA driver. The image supplies the reconstruction tools."
+                      : "Check the platform and NVIDIA-driver results. Installing Python packages will not resolve those prerequisites."
+                    : storageProblem
+                      ? "Choose a workspace with more free space. Your installed tools do not need reinstalling."
+                      : installed && d.verified
+                        ? "Every scene uses this setup. No installation is needed."
+                        : installed
+                          ? d.verification_error
+                            ? "The GPU execution test failed. Review the error and retry the test; reinstalling is not the default next step."
+                            : d.verification_changed
+                              ? "Your environment changed since the last GPU test. Verify the current setup before reconstructing."
+                              : "Run the Gaussian render and gradient test once to confirm this environment works."
+                          : container
+                            ? "Use the GPU image and recreate the container from a tested version. Tool installation is handled when the image is built."
+                            : !missingTools
+                              ? "Review the check error and retry tool detection before deciding whether installation is needed."
+                              : managed
+                                ? "Only the missing components need setup. Installed components are kept."
+                                : "Fix the selected paths under Advanced / maintenance, or clear them to use managed tools. Managed setup does not replace custom environments."}
             </p>
+            {installed && d.verified_at && (
+              <p className="small muted">
+                Last GPU test: {new Date(d.verified_at).toLocaleString()}
+                {d.verified
+                  ? ". Current environment matches that test."
+                  : ". Last attempt failed."}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="button-row">
+          {storageProblem && storage && (
+            <Button onClick={storage}>Choose storage</Button>
           )}
+          {!checking &&
+            !running &&
+            installed &&
+            !unsupported &&
+            !storageProblem &&
+            !d.verified && (
+              <Button
+                disabled={busy}
+                onClick={() => request("/diagnostics?verify=true", {})}
+              >
+                <Play size={16} />
+                Verify GPU execution
+              </Button>
+            )}
+          {installed && d.verified && !storageProblem && proceed && (
+            <Button onClick={proceed}>Go to my scenes</Button>
+          )}
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => request("/diagnostics", {})}
+          >
+            <RefreshCw size={16} />
+            Recheck tools
+          </Button>
         </div>
       </div>
+      {/* While installing, the output is what there is to watch. */}
+      {running && log}
       {actionError && (
         <p role="alert" className="inline-error">
           {actionError}
@@ -186,21 +316,7 @@ export function SetupContent({
         missingTools &&
         !unsupported &&
         managed && (
-          <>
-            <ul className="setup-missing">
-              {d.checks
-                .filter(
-                  (c: any) =>
-                    ["colmap", "training", "compiler"].includes(c.id) &&
-                    c.state !== "ready",
-                )
-                .map((c: any) => (
-                  <li key={c.id}>
-                    <strong>{c.name}</strong>
-                    <span>{c.hint}</span>
-                  </li>
-                ))}
-            </ul>
+          <div className="setup-install">
             <div className="setup-allowance">
               <ShieldCheck size={19} />
               <p>
@@ -234,38 +350,17 @@ export function SetupContent({
               <Download size={17} />
               Install missing tools
             </Button>
-          </>
+          </div>
         )}
-      <div className="button-row">
-        {storageProblem && storage && (
-          <Button onClick={storage}>Choose storage</Button>
-        )}
-        {!checking &&
-          !running &&
-          installed &&
-          !unsupported &&
-          !storageProblem &&
-          !d.verified && (
-            <Button
-              disabled={busy}
-              onClick={() => request("/diagnostics?verify=true", {})}
-            >
-              <Play size={16} />
-              Verify GPU execution
-            </Button>
-          )}
-        {installed && d.verified && !storageProblem && proceed && (
-          <Button onClick={proceed}>Go to my scenes</Button>
-        )}
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() => request("/diagnostics", {})}
-        >
-          <RefreshCw size={16} />
-          Recheck tools
-        </Button>
-      </div>
+      {d.checks.length ? (
+        <EnvironmentChecks checks={d.checks} />
+      ) : (
+        <p className="muted">
+          {checking
+            ? "Results appear here when the check finishes."
+            : "No check results are available. Recheck tools to read this computer."}
+        </p>
+      )}
       <details className="setup-maintenance">
         <summary>
           <Settings2 size={18} />
@@ -315,11 +410,7 @@ export function SetupContent({
           </Button>
         )}
       </details>
-      {logVisible && (
-        <pre className="log" aria-label="Installation log">
-          {setupLog || "Waiting for installation output…"}
-        </pre>
-      )}
+      {!running && log}
       {state.setup.state === "failed" && !installed && (
         <p className="inline-error">
           Setup did not finish. Review the installation log, resolve the

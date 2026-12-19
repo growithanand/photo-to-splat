@@ -12,14 +12,11 @@ import {
   Folder,
   FolderOpen,
   HardDrive,
-  Image,
   Layers3,
   Loader2,
-  Monitor,
   Pause,
   Play,
   Plus,
-  RefreshCw,
   Settings2,
   ShieldCheck,
   Terminal,
@@ -48,6 +45,7 @@ import {
   RunMetrics,
 } from "./CompletedResults";
 import { ImportStatus } from "./ImportStatus";
+import { Help } from "./Help";
 import { RunConfig, type Settings } from "./RunConfig";
 import { startBlockers } from "./readiness";
 import { presetFor } from "./runOptions";
@@ -669,33 +667,23 @@ export function App() {
           ) : page === "hardware" ? (
             <>
               <PageTitle
-                title="Your reconstruction environment."
-                text="Check this computer once, then reuse its tools across your scenes."
+                title="Computer & setup"
+                text="Check this computer once; every scene reuses its tools."
               />
-              <div className="settings-grid">
-                <Readiness
-                  diagnostic={state.diagnostic}
-                  busy={busy}
-                  open={() => setSetupOpen(true)}
-                  verify={() => act(() => api("/diagnostics?verify=true", {}))}
-                  proceed={() => navigate("scenes")}
-                  actionless
-                />
-                <SetupContent
-                  state={state}
-                  act={act}
-                  acting={pending > 0}
-                  proceed={() => navigate("scenes")}
-                  storage={() => navigate("storage")}
-                  runtimeSettings={
-                    <RuntimeSettings
-                      state={state}
-                      act={act}
-                      acting={pending > 0}
-                    />
-                  }
-                />
-              </div>
+              <SetupContent
+                state={state}
+                act={act}
+                acting={pending > 0}
+                proceed={() => navigate("scenes")}
+                storage={() => navigate("storage")}
+                runtimeSettings={
+                  <RuntimeSettings
+                    state={state}
+                    act={act}
+                    acting={pending > 0}
+                  />
+                }
+              />
             </>
           ) : page === "storage" ? (
             <Storage
@@ -1663,10 +1651,7 @@ function RuntimeSettings({ state, act, acting }: any) {
   const activity = getActivity(state);
   const [options, setOptions] = useState(state.settings.runtime);
   return (
-    <section className="card settings-card">
-      <span className="icon-box">
-        <Settings2 size={21} />
-      </span>
+    <section className="settings-card">
       <h3>Use your own environments</h3>
       <p className="muted">
         Optional. Leave paths blank for the managed setup. These are Linux
@@ -1732,103 +1717,157 @@ function Storage({ state, act, importing, acting }: any) {
     () => setPath(state.settings.workspace),
     [state.settings.workspace],
   );
+  // The backend decides what counts as low; this page only reports it.
+  const space = state.diagnostic.checks?.find(
+    (check: any) => check.id === "storage",
+  );
+  const low = !!space && space.state !== "ready";
+  const free = state.diagnostic.free_bytes;
+  const blocked =
+    state.runs.some(active) ||
+    Object.keys(state.viewers || {}).length > 0 ||
+    state.setup.state === "running";
   return (
     <>
       <PageTitle
-        title="Workspace storage."
+        title="Storage"
         text={
           container
             ? "Your scenes are saved in the Docker volume mounted at /data. Workspace folders must stay inside it."
-            : "Choose a local folder with room for imported photos, working copies, checkpoints, and exports."
+            : "Where imported photos, working copies, checkpoints and exports are kept."
         }
       />
-      <section className="card storage-card">
-        <HardDrive size={35} />
-        <h2>
-          {state.diagnostic.free_bytes == null
-            ? "Checking available space…"
-            : `${bytes(state.diagnostic.free_bytes)} available`}
-        </h2>
-        <p>
-          {container
-            ? "This is free space on Docker's storage volume, which may have a different capacity from your host drive. Browser photo selection can still import files from your system."
-            : "Free space on the selected workspace volume. Linux tool environments may live on a different volume."}
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            act(
-              () => api("/storage", { path }, "PUT"),
-              "Workspace switched. Existing files were not moved.",
-            );
-          }}
+      <div className="storage-page">
+        <section
+          className={cn("card storage-current", low && "storage-low")}
+          aria-labelledby="storage-current-title"
         >
-          <label className="field-label">
-            Workspace folder
-            <input
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              required
-            />
-          </label>
-          {importing && (
-            <p className="inline-error">
-              Wait for photo import to finish before switching workspaces.
-            </p>
-          )}
-          {(state.runs.some(active) ||
-            Object.keys(state.viewers || {}).length > 0 ||
-            state.setup.state === "running") && (
-            <p className="inline-error">
-              Finish setup and stop active runs or viewers before switching
-              workspaces.
+          <h2 id="storage-current-title">Current workspace</h2>
+          <p className="storage-path">{state.settings.workspace}</p>
+          <p className="storage-free">
+            <strong>
+              {free == null
+                ? "Checking available space…"
+                : `${(free / 1024 ** 3).toFixed(1)} GiB free`}
+            </strong>
+            {free != null && <span>Measured on this volume</span>}
+          </p>
+          {low && (
+            <p role="alert" className="storage-warning">
+              <CircleAlert size={17} aria-hidden="true" />
+              <span>
+                <b>Low disk space.</b> Tool installation is blocked below 5 GiB,
+                and a reconstruction may not fit. Switch to a folder on a drive
+                with more room.
+              </span>
             </p>
           )}
           <p className="small muted">
             {container
-              ? "Choose /data or a subfolder. Replacing the container preserves attached volumes; deleting the scenes volume permanently removes its data."
-              : "Use an absolute folder path. Switching opens a separate workspace; it does not move or delete previous scenes."}
+              ? "This is free space on Docker's storage volume, which may differ from your host drive. Browser photo selection can still import files from your system."
+              : "Linux tool environments may live on a different volume. The space a reconstruction needs is an estimate, shown with its run settings."}
           </p>
-          <div className="button-row">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setPicking(true)}
-            >
-              <FolderOpen size={16} />
-              Browse folders
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                acting ||
-                importing ||
-                state.setup.state === "running" ||
-                !!getActivity(state) ||
-                !!Object.keys(state.viewers || {}).length
-              }
-            >
-              Use this workspace
-            </Button>
-          </div>
-        </form>
-        <div className="storage-breakdown">
-          <div>
-            <strong>Original imports</strong>
-            <p>Stable local copies, recorded by content hash.</p>
-          </div>
-          <div>
-            <strong>Per-run working data</strong>
-            <p>Prepared images, camera database, and training artifacts.</p>
-          </div>
-          <div>
-            <strong>Saved results</strong>
-            <p>
-              Latest checkpoints, comparisons, metrics, and exported splats.
-            </p>
-          </div>
-        </div>
-      </section>
+          <dl className="storage-counts">
+            <div>
+              <dt>Scenes</dt>
+              <dd>{state.scenes.length.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>Reconstruction runs</dt>
+              <dd>{state.runs.length.toLocaleString()}</dd>
+            </div>
+            <div>
+              <dt>Scenes in Trash</dt>
+              <dd>
+                <a className="text-link" href="#/trash">
+                  {(state.trash || []).length.toLocaleString()}
+                </a>
+              </dd>
+            </div>
+          </dl>
+        </section>
+        <section
+          className="card storage-card"
+          aria-labelledby="storage-switch-title"
+        >
+          <h2 id="storage-switch-title">Switch workspace</h2>
+          <p className="muted">
+            {container
+              ? "Choose /data or a subfolder. Replacing the container preserves attached volumes; deleting the scenes volume permanently removes its data."
+              : "Switching opens a separate workspace. It does not move or delete scenes in the current one."}
+          </p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              act(
+                () => api("/storage", { path }, "PUT"),
+                "Workspace switched. Existing files were not moved.",
+              );
+            }}
+          >
+            <label className="field-label">
+              Workspace folder
+              <input
+                value={path}
+                onChange={(e) => setPath(e.target.value)}
+                required
+              />
+            </label>
+            {importing && (
+              <p className="inline-error">
+                Wait for photo import to finish before switching workspaces.
+              </p>
+            )}
+            {blocked && (
+              <p className="inline-error">
+                Finish setup and stop active runs or viewers before switching
+                workspaces.
+              </p>
+            )}
+            <div className="button-row">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPicking(true)}
+              >
+                <FolderOpen size={16} />
+                Browse folders
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  acting ||
+                  importing ||
+                  state.setup.state === "running" ||
+                  !!getActivity(state) ||
+                  !!Object.keys(state.viewers || {}).length
+                }
+              >
+                Use this workspace
+              </Button>
+            </div>
+          </form>
+        </section>
+        <section className="storage-contents" aria-labelledby="storage-holds">
+          <h2 id="storage-holds">What a workspace holds</h2>
+          <dl>
+            <div>
+              <dt>Original imports</dt>
+              <dd>Stable local copies, recorded by content hash.</dd>
+            </div>
+            <div>
+              <dt>Per-run working data</dt>
+              <dd>Prepared images, camera database and training artifacts.</dd>
+            </div>
+            <div>
+              <dt>Saved results</dt>
+              <dd>
+                Latest checkpoints, comparisons, metrics and exported splats.
+              </dd>
+            </div>
+          </dl>
+        </section>
+      </div>
       <FolderPicker
         open={picking}
         close={() => setPicking(false)}
@@ -1940,66 +1979,5 @@ function FolderPicker({
         <p>Reading folders…</p>
       )}
     </Modal>
-  );
-}
-
-function Help() {
-  return (
-    <>
-      <PageTitle
-        title="How reconstruction works."
-        text="Follow the steps from a photo set to camera poses, trained Gaussians, and a saved scene."
-      />
-      <div className="help-grid">
-        {[
-          {
-            icon: Image,
-            title: "Capture with overlap",
-            text: "Move the camera around a stationary scene. Keep the lens and lighting consistent. Start with 80–200 sharp photos from several heights. Glass, mirrors, moving subjects, and missing coverage are harder.",
-          },
-          {
-            icon: Cpu,
-            title: "Give the GPU the right tools",
-            text: "Training uses an NVIDIA CUDA GPU on Linux or Windows through WSL2. The dashboard itself is lightweight. A successful graphics-card detection is followed by an actual render and gradient test.",
-          },
-          {
-            icon: Aperture,
-            title: "Find the cameras first",
-            text: "COLMAP finds matching visual features, estimates camera calibration and positions, and builds sparse 3D points. Registration quality is checked before training starts.",
-          },
-          {
-            icon: Box,
-            title: "Learn the scene’s appearance",
-            text: "Splatfacto optimizes many soft, colored 3D ellipsoids to reproduce the photographs. It creates an appearance representation, rather than a CAD mesh.",
-          },
-          {
-            icon: RefreshCw,
-            title: "Keep every experiment",
-            text: "A scene holds your imported photos. Each run snapshots its selection and settings. Resuming preserves completed stages; changing settings means making a new run.",
-          },
-          {
-            icon: ShieldCheck,
-            title: "Know the practical limits",
-            text: "World scale is arbitrary without measurement references. Hidden surfaces cannot be reliably recovered. GPU versions can produce small numerical differences even with the same seed.",
-          },
-        ].map((item) => (
-          <section className="card help-card" key={item.title}>
-            <span className="icon-box">
-              <item.icon size={23} />
-            </span>
-            <h3>{item.title}</h3>
-            <p>{item.text}</p>
-          </section>
-        ))}
-      </div>
-      <div className="config-note">
-        <Monitor size={24} />
-        <span>
-          In the interactive viewer, the preview starts at 1600px. Reducing it
-          makes navigation lighter; increasing it cannot restore detail that the
-          model did not learn.
-        </span>
-      </div>
-    </>
   );
 }

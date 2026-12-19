@@ -310,3 +310,43 @@ it("keeps custom environments and incomplete diagnostics out of managed installa
   ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Recheck tools" })).toBeEnabled();
 });
+
+it.each([
+  ["Verified", { state: "ready", verified: true }],
+  ["Not verified", { state: "verify", verified: false }],
+  ["Attention required", { state: "attention", verified: false }],
+  ["Attention required", { state: "attention", verified: true }],
+  ["Unavailable", { state: "unsupported", verified: false }],
+  ["Checking", { state: "checking", verified: false }],
+])("labels the environment %s", (badge, diagnostic) => {
+  state.diagnostic = { ...state.diagnostic, ...diagnostic };
+  mount();
+  expect(screen.getByText(badge, { selector: ".setup-badge" })).toBeVisible();
+  if (badge !== "Verified")
+    expect(
+      screen.queryByText("Verified", { selector: ".setup-badge" }),
+    ).not.toBeInTheDocument();
+});
+
+it("groups tool checks apart from the computer and states each result", () => {
+  missing();
+  state.diagnostic.checks.push({
+    id: "gpu",
+    name: "NVIDIA graphics",
+    state: "ready",
+    detail: "NVIDIA Test GPU, 8192 MiB, 1.0, uuid",
+  });
+  mount();
+  const tools = within(
+    screen.getByRole("region", { name: "Reconstruction tools" }),
+  );
+  expect(tools.getByText("Camera reconstruction")).toBeVisible();
+  expect(tools.getByText("Missing")).toBeVisible();
+  expect(tools.getByText("Install COLMAP.")).toBeVisible();
+  const computer = within(
+    screen.getByRole("region", { name: "This computer" }),
+  );
+  expect(
+    computer.getByText("Test GPU, 8.0 GiB VRAM, driver 1.0"),
+  ).toBeVisible();
+});

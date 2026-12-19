@@ -1868,3 +1868,53 @@ describe("scene workspace", () => {
     expect(screen.getAllByText("Excluded")).toHaveLength(1);
   });
 });
+
+describe("supporting screens", () => {
+  const openStorage = (state: string) => {
+    data.diagnostic = {
+      state: "attention",
+      verified: false,
+      free_bytes: 3 * 1024 ** 3,
+      checks: [{ id: "storage", name: "Workspace storage", state }],
+    };
+    history.replaceState(null, "", "/#/storage");
+    render(<App />);
+  };
+
+  it("warns about low space only when the backend reports it", async () => {
+    openStorage("attention");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Low disk space.",
+    );
+    expect(screen.getByText("3.0 GiB free")).toBeVisible();
+    expect(screen.getByText("C:\\UX test")).toBeVisible();
+  });
+
+  it("shows no space warning for a healthy workspace", async () => {
+    openStorage("ready");
+    await screen.findByText("3.0 GiB free");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("explains the pipeline in order and names who runs each step", async () => {
+    history.replaceState(null, "", "/#/help");
+    render(<App />);
+    await screen.findByRole("heading", { name: "From photos to a scene" });
+    const steps = screen
+      .getAllByRole("listitem")
+      .filter((item) => item.closest(".help-pipeline"))
+      .map((item) => [
+        within(item).getByRole("heading").textContent,
+        item.querySelector(".help-by")!.textContent!.replace("Done by ", ""),
+      ]);
+    expect(steps).toEqual([
+      ["Source photographs", "Photo to Splat"],
+      ["Image preprocessing", "Photo to Splat"],
+      ["Feature extraction and matching", "COLMAP"],
+      ["Camera pose estimation", "COLMAP"],
+      ["Gaussian Splatting optimization", "Nerfstudio Splatfacto"],
+      ["Evaluation", "Nerfstudio"],
+      ["Visualization and export", "Nerfstudio"],
+    ]);
+  });
+});
