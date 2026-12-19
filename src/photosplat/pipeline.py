@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -14,6 +16,7 @@ from pathlib import Path
 import psutil
 from filelock import FileLock, Timeout
 
+from .background import process_identity
 from .images import prepare
 from .runtime import Runtime, linux_path
 from .store import Store, digest, now, read, write
@@ -73,6 +76,50 @@ def terminate(process):
         pass
 
 
+def worker_identity(pid):
+    """A process identity that survives an app restart and is not shared by a reused PID."""
+    identity = process_identity(pid)
+    if sys.platform == "linux":
+        # psutil derives create_time from the wall clock, which can be adjusted
+        # while the app is down. The time since boot does not move.
+        identity["created"] = round(identity["created"] - psutil.boot_time(), 2)
+        identity["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    return identity
+
+
+def worker_alive(recorded):
+    try:
+        if psutil.Process(recorded["pid"]).status() == psutil.STATUS_ZOMBIE:
+            return False
+        return worker_identity(recorded["pid"]) == recorded
+    except psutil.NoSuchProcess:
+        return False
+    except psutil.AccessDenied:
+        # Permission failure is not proof that the worker has ended.
+        return True
+
+
+def surviving_worker(run):
+    """The process an earlier app instance left working on this run, with a liveness check."""
+    pid = run.get("pid")
+    if not pid:
+        return None
+    recorded = run.get("worker")
+    try:
+        process = psutil.Process(pid)
+        if recorded and recorded.get("pid") == pid:
+            running = functools.partial(worker_alive, recorded)
+        elif any("runtime.sh" in arg and "photosplat" in arg for arg in process.cmdline()):
+            # Records from earlier versions hold only a PID. Their command line
+            # still identifies the WSL launcher, but not a native process after exec.
+            running = process.is_running
+        else:
+            return None
+        return (process, running) if running() else None
+    except (psutil.NoSuchProcess, psutil.AccessDenied):
+        return None
+
+
 class InterruptedRun(Exception):
     pass
 
@@ -92,7 +139,11 @@ class Pipeline:
             write(root / "commands.json", commands)
         with (logs / f"{stage}.log").open("ab") as output:
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
-            self.store.update("runs", run_id, pid=process.pid)
+            try:
+                worker = worker_identity(process.pid)
+            except psutil.NoSuchProcess:
+                worker = None  # It has already exited; its output explains why.
+            self.store.update("runs", run_id, pid=process.pid, worker=worker)
             while process.poll() is None:
                 if self.stop.is_set() or self.store.get("runs", run_id).get("cancel_requested"):
                     terminate(process)
@@ -300,27 +351,23 @@ class Queue:
                         if stale["status"] == "running":
                             # A crashed server can leave a child alive. Do not launch a
                             # competing GPU job or kill an unrelated recycled PID.
-                            pid = stale.get("pid")
-                            try:
-                                orphan = psutil.Process(pid) if pid else None
-                                owned = orphan and any(
-                                    "runtime.sh" in arg and "photosplat" in arg for arg in orphan.cmdline()
+                            survivor = surviving_worker(stale)
+                            if survivor:
+                                orphan, running = survivor
+                                self.store.update(
+                                    "runs",
+                                    stale["id"],
+                                    error="A previous worker is still active. Stop this run before resuming.",
                                 )
-                                if owned:
-                                    self.store.update(
-                                        "runs",
-                                        stale["id"],
-                                        error="A previous worker is still active. Stop this run before resuming.",
-                                    )
-                                    while orphan.is_running() and not self.stop_event.is_set():
-                                        if self.store.get("runs", stale["id"]).get("cancel_requested"):
+                                while running() and not self.stop_event.is_set():
+                                    if self.store.get("runs", stale["id"]).get("cancel_requested"):
+                                        try:
                                             terminate(orphan)
-                                            break
-                                        self.stop_event.wait(0.5)
-                                    if self.stop_event.is_set():
-                                        return
-                            except (psutil.NoSuchProcess, psutil.AccessDenied):
-                                pass
+                                        except psutil.AccessDenied:
+                                            pass  # Keep the run reserved while it is alive.
+                                    self.stop_event.wait(0.5)
+                                if self.stop_event.is_set():
+                                    return
                             self.store.update(
                                 "runs",
                                 stale["id"],
