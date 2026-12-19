@@ -129,7 +129,9 @@ def test_completed_preparation_survives_failure_and_detects_tampering(tmp_path, 
         pipeline.run(run["id"])
 
 
-def test_api_scene_import_storage_and_origin(tmp_path):
+def test_api_scene_import_storage_and_origin(tmp_path, monkeypatch):
+    # Startup detection would probe this computer's GPU tools, which this test does not need.
+    monkeypatch.setattr("photosplat.app.Services.check", lambda self, verify=False: False)
     app = create_app(tmp_path, worker=False)
     with TestClient(app) as client:
         assert client.get("/openapi.json").status_code == 200
