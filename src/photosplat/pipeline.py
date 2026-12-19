@@ -8,7 +8,6 @@ import json
 import math
 import re
 import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
@@ -16,7 +15,7 @@ from pathlib import Path
 import psutil
 from filelock import FileLock, Timeout
 
-from .background import process_identity
+from .background import process_identity, process_state
 from .images import prepare
 from .runtime import Runtime, linux_path
 from .store import Store, digest, now, read, write
@@ -76,31 +75,8 @@ def terminate(process):
         pass
 
 
-def worker_identity(pid):
-    """A process identity that survives an app restart and is not shared by a reused PID."""
-    identity = process_identity(pid)
-    if sys.platform == "linux":
-        # psutil derives create_time from the wall clock, which can be adjusted
-        # while the app is down. The time since boot does not move.
-        identity["created"] = round(identity["created"] - psutil.boot_time(), 2)
-        identity["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-    return identity
-
-
-def worker_alive(recorded):
-    try:
-        if psutil.Process(recorded["pid"]).status() == psutil.STATUS_ZOMBIE:
-            return False
-        return worker_identity(recorded["pid"]) == recorded
-    except psutil.NoSuchProcess:
-        return False
-    except psutil.AccessDenied:
-        # Permission failure is not proof that the worker has ended.
-        return True
-
-
 def surviving_worker(run):
-    """The process an earlier app instance left working on this run, with a liveness check."""
+    """The process an earlier app instance left working on this run, with a state check."""
     pid = run.get("pid")
     if not pid:
         return None
@@ -108,14 +84,16 @@ def surviving_worker(run):
     try:
         process = psutil.Process(pid)
         if recorded and recorded.get("pid") == pid:
-            running = functools.partial(worker_alive, recorded)
+            state = functools.partial(process_state, recorded)
         elif any("runtime.sh" in arg and "photosplat" in arg for arg in process.cmdline()):
             # Records from earlier versions hold only a PID. Their command line
             # still identifies the WSL launcher, but not a native process after exec.
-            running = process.is_running
+            def state():
+                return "alive" if process.is_running() else "dead"
+
         else:
             return None
-        return (process, running) if running() else None
+        return (process, state) if state() != "dead" else None
     except (psutil.NoSuchProcess, psutil.AccessDenied):
         return None
 
@@ -140,7 +118,7 @@ class Pipeline:
         with (logs / f"{stage}.log").open("ab") as output:
             process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT)
             try:
-                worker = worker_identity(process.pid)
+                worker = process_identity(process.pid)
             except psutil.NoSuchProcess:
                 worker = None  # It has already exited; its output explains why.
             self.store.update("runs", run_id, pid=process.pid, worker=worker)
@@ -353,14 +331,15 @@ class Queue:
                             # competing GPU job or kill an unrelated recycled PID.
                             survivor = surviving_worker(stale)
                             if survivor:
-                                orphan, running = survivor
+                                orphan, state = survivor
                                 self.store.update(
                                     "runs",
                                     stale["id"],
                                     error="A previous worker is still active. Stop this run before resuming.",
                                 )
-                                while running() and not self.stop_event.is_set():
-                                    if self.store.get("runs", stale["id"]).get("cancel_requested"):
+                                while (status := state()) != "dead" and not self.stop_event.is_set():
+                                    cancel = self.store.get("runs", stale["id"]).get("cancel_requested")
+                                    if cancel and status == "alive":
                                         try:
                                             terminate(orphan)
                                         except psutil.AccessDenied:

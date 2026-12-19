@@ -1,6 +1,7 @@
 """Use real CPU child processes to check task ownership across server restarts."""
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -10,8 +11,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from photosplat.app import create_app
-from photosplat.background import Tasks, alive, task_path
-from photosplat.store import RunConflictError, Store, read, write
+from photosplat.background import Tasks, alive, process_identity, process_state, supervise, task_path
+from photosplat.store import RunConflictError, Store, identity, read, write
 
 
 def wait_for(predicate, timeout=10):
@@ -153,3 +154,157 @@ def test_dead_supervisor_cannot_make_its_live_child_look_like_idle_work(tmp_path
     finally:
         tasks.stop(task_id)
         process.wait(timeout=10)
+
+
+def step_system_clock(monkeypatch, seconds=3600):
+    """Make psutil see the wall clock adjusted, as an NTP correction would."""
+    boot = psutil.boot_time()
+    monkeypatch.setattr("psutil._pslinux.boot_time", lambda: boot + seconds)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux derives process times from the wall clock")
+def test_clock_change_cannot_release_a_task_whose_child_is_still_working(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    tasks = Tasks(store, tmp_path)
+    ready = tmp_path / "ready"
+    process, task_id = tasks.start("setup", sleeper(ready), tmp_path / "setup.log")
+    child = None
+    try:
+        wait_for(ready.exists)
+        task = read(task_path(store))
+        child = psutil.Process(task["child"]["pid"])
+        step_system_clock(monkeypatch)
+        assert store.background_task()["state"] == "running"  # The supervisor is still there.
+        psutil.Process(task["supervisor"]["pid"]).kill()
+        process.wait(timeout=10)
+        assert store.compute_busy() and child.is_running()
+        tasks.stop(task_id)
+        wait_for(lambda: not child.is_running() or child.status() == psutil.STATUS_ZOMBIE)
+        assert not store.compute_busy()
+    finally:
+        monkeypatch.undo()
+        if child:
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
+        process.kill()
+        process.wait(timeout=10)
+
+
+LINUX = sys.platform == "linux"
+
+
+@pytest.fixture
+def stranger():
+    """A process this test owns, standing in for whatever now holds a recorded PID."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    yield child
+    child.kill()
+    child.wait()
+
+
+def legacy_identity(pid):
+    """The format written by earlier versions: the raw psutil start time."""
+    return {"pid": pid, "created": psutil.Process(pid).create_time()}
+
+
+def abandoned_task(store, child):
+    """A record whose app and supervisor are gone, leaving only the child to judge."""
+    ended = {}  # No process to find.
+    task = {"id": identity(), "kind": "setup", "state": "running", "spawn_started": True}
+    write(task_path(store), {**task, "owner": ended, "supervisor": ended, "child": child})
+    return task["id"]
+
+
+def test_process_state_of_live_exited_and_reused_pids(stranger):
+    recorded = process_identity(stranger.pid)
+    assert process_state(recorded) == "alive"
+    assert process_state({**recorded, "created": recorded["created"] - 30}) == "dead"
+    assert process_state(None) == process_state({"pid": stranger.pid}) == "dead"
+    stranger.kill()
+    stranger.wait()
+    assert process_state(recorded) == "dead"
+
+
+def test_uninspectable_process_has_an_unknown_state(monkeypatch, stranger):
+    recorded = process_identity(stranger.pid)
+
+    def denied(pid):
+        raise psutil.AccessDenied(pid)
+
+    monkeypatch.setattr("photosplat.background.process_identity", denied)
+    assert process_state(recorded) == "unknown"
+    assert alive(recorded)
+
+
+@pytest.mark.parametrize("record", [process_identity, legacy_identity])
+def test_recovery_terminates_a_child_it_can_prove_it_owns(tmp_path, stranger, record):
+    store = Store(tmp_path)
+    task_id = abandoned_task(store, record(stranger.pid))
+    assert store.compute_busy()
+    Tasks(store, tmp_path).stop(task_id)
+    assert stranger.wait(timeout=5) is not None
+    assert not store.compute_busy()
+
+
+def test_recovery_leaves_a_reused_pid_running(tmp_path, stranger):
+    store = Store(tmp_path)
+    recorded = process_identity(stranger.pid)
+    task_id = abandoned_task(store, {**recorded, "created": recorded["created"] - 30})
+    Tasks(store, tmp_path).stop(task_id)
+    assert stranger.poll() is None
+    assert not store.compute_busy()
+
+
+def test_recovery_refuses_to_act_on_a_child_it_cannot_inspect(tmp_path, monkeypatch, stranger):
+    store = Store(tmp_path)
+    task_id = abandoned_task(store, process_identity(stranger.pid))
+
+    def denied(pid):
+        raise psutil.AccessDenied(pid)
+
+    monkeypatch.setattr("photosplat.background.process_identity", denied)
+    with pytest.raises(RunConflictError, match="Cannot prove ownership"):
+        Tasks(store, tmp_path).stop(task_id)
+    assert stranger.poll() is None
+    assert store.compute_busy()
+
+
+@pytest.mark.skipif(not LINUX, reason="Only Linux records from earlier versions are ambiguous")
+def test_old_record_that_disagrees_keeps_the_workspace_reserved(tmp_path, monkeypatch, stranger):
+    store = Store(tmp_path)
+    recorded = legacy_identity(stranger.pid)
+    task_id = abandoned_task(store, recorded)
+    step_system_clock(monkeypatch)
+    assert process_state(recorded) == "unknown"
+    with pytest.raises(RunConflictError, match="Cannot prove ownership"):
+        Tasks(store, tmp_path).stop(task_id)
+    assert stranger.poll() is None
+    assert store.compute_busy()
+    stranger.kill()
+    stranger.wait()
+    Tasks(store, tmp_path).stop(task_id)  # Once it has exited there is nothing to protect.
+    assert not store.compute_busy()
+
+
+@pytest.mark.skipif(not LINUX, reason="Only Linux identities include the boot")
+def test_identity_from_an_earlier_boot_is_dead(stranger):
+    assert process_state({**process_identity(stranger.pid), "boot": "an earlier boot"}) == "dead"
+
+
+def test_tool_that_exits_before_identification_still_completes(tmp_path, monkeypatch):
+    store = Store(tmp_path)
+    task = {"id": identity(), "kind": "setup", "state": "starting", "timeout": None}
+    command = [sys.executable, "-c", "pass"]
+    write(task_path(store), {**task, "command": command, "log": str(tmp_path / "setup.log")})
+
+    def gone_unless_self(pid):
+        if pid != os.getpid():
+            # Windows raises this for a process that has already exited.
+            raise psutil.NoSuchProcess(pid)
+        return process_identity(pid)
+
+    monkeypatch.setattr("photosplat.background.process_identity", gone_unless_self)
+    assert supervise(tmp_path, task["id"]) == 0
+    assert read(task_path(store))["state"] == "complete"

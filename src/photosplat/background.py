@@ -17,21 +17,42 @@ ACTIVE = {"starting", "running", "recovery"}
 
 
 def process_identity(pid):
+    """A process identity that survives an app restart and is not shared by a reused PID."""
     process = psutil.Process(pid)
-    return {"pid": process.pid, "created": process.create_time()}
+    identity = {"pid": process.pid, "created": process.create_time()}
+    if sys.platform == "linux":
+        # psutil derives create_time from the wall clock, which can be adjusted
+        # at any time. The time since boot does not move.
+        identity["created"] = round(identity["created"] - psutil.boot_time(), 2)
+        identity["boot"] = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    return identity
+
+
+def process_state(owner):
+    """Whether a recorded process is "alive", "dead" or "unknown".
+
+    Only "alive" proves the PID still belongs to that process, so only then may it be terminated.
+    """
+    if not owner:
+        return "dead"
+    try:
+        process = psutil.Process(owner["pid"])
+        if process.status() == psutil.STATUS_ZOMBIE:
+            return "dead"
+        if sys.platform == "linux" and "boot" not in owner:
+            # Earlier versions stored the wall-clock time. A match is proof, but a
+            # mismatch may be a clock adjustment rather than a reused PID.
+            return "alive" if process.create_time() == owner["created"] else "unknown"
+        return "alive" if process_identity(owner["pid"]) == owner else "dead"
+    except (psutil.NoSuchProcess, KeyError, TypeError):
+        return "dead"
+    except (psutil.AccessDenied, OSError, RuntimeError):
+        return "unknown"
 
 
 def alive(owner):
-    if not owner:
-        return False
-    try:
-        process = psutil.Process(owner["pid"])
-        return process.create_time() == owner["created"] and process.status() != psutil.STATUS_ZOMBIE
-    except (psutil.NoSuchProcess, KeyError, TypeError):
-        return False
-    except psutil.AccessDenied:
-        # Permission failure is not proof that a compute owner has ended.
-        return True
+    # Failing to inspect a process is not proof that a compute owner has ended.
+    return process_state(owner) != "dead"
 
 
 def task_path(store):
@@ -182,17 +203,17 @@ class Tasks:
                 raise RunConflictError(
                     "The supervisor stopped while launching its child. Review the process list before recovering the task record; automatic cleanup cannot prove which process owns it."
                 )
-            if alive(child):
+            unproven = "Cannot prove ownership of the remaining process. Review its permissions and process identity before recovery."
+            state = process_state(child)
+            if state == "unknown":
+                raise RunConflictError(unproven)
+            if state == "alive":
                 try:
-                    process = psutil.Process(child["pid"])
-                    if process.create_time() == child["created"]:
-                        terminate(process)
+                    terminate(psutil.Process(child["pid"]))
                 except psutil.NoSuchProcess:
                     pass
                 except psutil.AccessDenied as exc:
-                    raise RunConflictError(
-                        "Cannot prove ownership of the remaining process. Review its permissions and process identity before recovery."
-                    ) from exc
+                    raise RunConflictError(unproven) from exc
             update_task(
                 self.store, task_id, state="interrupted", finished=now(), error="Stopped during recovery."
             )
@@ -239,7 +260,10 @@ def supervise(root, task_id):
                     raise RuntimeError("Stopped before starting the external tool.")
                 update_task(store, task_id, spawn_started=True)
                 child = subprocess.Popen(task["command"], stdout=output, stderr=subprocess.STDOUT)
-                update_task(store, task_id, child=process_identity(child.pid))
+                try:
+                    update_task(store, task_id, child=process_identity(child.pid))
+                except psutil.NoSuchProcess:
+                    pass  # It has already exited; its result is read below.
             started = time.monotonic()
             while child.poll() is None:
                 current = read(task_path(store))

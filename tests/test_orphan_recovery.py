@@ -14,7 +14,8 @@ import pytest
 from test_recovery import capture
 
 import photosplat
-from photosplat.pipeline import Pipeline, Queue, worker_alive, worker_identity
+from photosplat.background import process_identity
+from photosplat.pipeline import Pipeline, Queue
 from photosplat.runtime import Runtime
 from photosplat.store import RunConflictError, Store
 
@@ -82,14 +83,14 @@ def test_tool_that_exits_at_once_still_reports_its_own_failure(tmp_path, monkeyp
         raise psutil.NoSuchProcess(pid)
 
     # Windows raises this for a process that exits before it can be identified.
-    monkeypatch.setattr("photosplat.pipeline.worker_identity", gone)
+    monkeypatch.setattr("photosplat.pipeline.process_identity", gone)
     command = [sys.executable, "-c", "raise SystemExit('tool said no')"]
     with pytest.raises(RuntimeError, match="tool said no"):
         Pipeline(store, Runtime()).execute(run["id"], "train", command)
 
 
 def test_recorded_worker_keeps_the_run_reserved_until_stopped(tmp_path, sleeper):
-    store, scene, run_id = left_running(tmp_path, sleeper.pid, worker_identity(sleeper.pid))
+    store, scene, run_id = left_running(tmp_path, sleeper.pid, process_identity(sleeper.pid))
     queue = recover(store, run_id)
     try:
         assert "previous worker is still active" in store.get("runs", run_id)["error"]
@@ -104,7 +105,7 @@ def test_recorded_worker_keeps_the_run_reserved_until_stopped(tmp_path, sleeper)
 
 
 def test_reused_pid_is_neither_waited_for_nor_terminated(tmp_path, sleeper):
-    earlier = worker_identity(sleeper.pid)
+    earlier = process_identity(sleeper.pid)
     earlier["created"] -= 30
     store, _, run_id = left_running(tmp_path, sleeper.pid, earlier)
     store.stop_run(run_id)
@@ -117,7 +118,7 @@ def test_reused_pid_is_neither_waited_for_nor_terminated(tmp_path, sleeper):
 
 
 def test_exited_worker_leaves_a_stale_record_that_is_released(tmp_path, sleeper):
-    recorded = worker_identity(sleeper.pid)
+    recorded = process_identity(sleeper.pid)
     sleeper.kill()
     sleeper.wait()
     store, scene, run_id = left_running(tmp_path, sleeper.pid, recorded)
@@ -129,24 +130,22 @@ def test_exited_worker_leaves_a_stale_record_that_is_released(tmp_path, sleeper)
         queue.close()
 
 
-def test_unverifiable_process_is_not_treated_as_ended(monkeypatch, sleeper):
-    recorded = worker_identity(sleeper.pid)
+def test_unverifiable_worker_stays_reserved_and_is_never_terminated(tmp_path, monkeypatch, sleeper):
+    recorded = process_identity(sleeper.pid)
 
     def denied(pid):
         raise psutil.AccessDenied(pid)
 
-    monkeypatch.setattr("photosplat.pipeline.worker_identity", denied)
-    assert worker_alive(recorded)
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux derives process times from the wall clock")
-def test_worker_is_still_recognised_after_the_system_clock_moves(monkeypatch, sleeper):
-    recorded = worker_identity(sleeper.pid)
-    wall_clock = psutil.Process(sleeper.pid).create_time()
-    boot = psutil.boot_time()
-    monkeypatch.setattr("psutil._pslinux.boot_time", lambda: boot + 3600)
-    assert psutil.Process(sleeper.pid).create_time() != wall_clock
-    assert worker_alive(recorded)
+    monkeypatch.setattr("photosplat.background.process_identity", denied)
+    store, _, run_id = left_running(tmp_path, sleeper.pid, recorded)
+    store.stop_run(run_id)
+    queue = recover(store, run_id)
+    try:
+        time.sleep(1)  # Long enough for the worker to act on the stop request.
+        assert store.get("runs", run_id)["status"] == "running"
+        assert sleeper.poll() is None
+    finally:
+        queue.close()
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="runtime.sh runs natively only on Linux")
