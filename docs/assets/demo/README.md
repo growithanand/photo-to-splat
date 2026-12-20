@@ -5,7 +5,8 @@ These files illustrate the 131-photo reconstruction described in the
 
 | File | What it is |
 |---|---|
-| `viewer-orbit.mp4`, `viewer-orbit-frame.jpg` | 16 s orbit (1280×734, 24 fps) and its poster frame, from the Nerfstudio viewer |
+| `viewer-orbit.mp4` | 16 s orbit (1280×734, 24 fps) from the Nerfstudio viewer |
+| `viewer-orbit-preview.gif` | First 6 s of that video as a looping GIF (720×412, 12 fps, 96-colour palette, about 31 dB PSNR against the source frames) for inline display |
 | `heldout-view-01.jpg`, `-06.jpg`, `-11.jpg` | Held-out photo (left) and render from the model (right), views 1, 6 and 11 of 11 |
 | `completed-run-page.jpg` | The completed-run page of the current interface for the same run |
 
@@ -22,7 +23,7 @@ These files illustrate the 131-photo reconstruction described in the
 - The viewer frames come from the saved checkpoint opened in the application at commit
   `a218fe4`, in a copy of the workspace so the original stayed unchanged. The camera was
   moved in small steps and each frame captured after the full-resolution render arrived,
-  then encoded at 24 fps. This is not a real-time recording and says nothing about viewer
+  then encoded at 24 fps; the GIF was converted from that video with Pillow. Neither is a real-time recording and says nothing about viewer
   frame rate. The final 4 s of a 20 s orbit, which passes behind the figurines at table
   level, were left out. The far background was not photographed and appears smeared.
 - The interface screenshot was taken from a copy of the workspace in which the scene was

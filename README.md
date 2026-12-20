@@ -10,13 +10,15 @@ COLMAP, Nerfstudio and gsplat do the reconstruction. This project does not
 reimplement their algorithms. Its own work is the integration, data handling and
 reliability layer described under [engineering](#engineering-contributions).
 
-[![Orbit around the reconstructed figurine scene in the viewer. Select to play the 16 second video.](docs/assets/demo/viewer-orbit-frame.jpg)](docs/assets/demo/viewer-orbit.mp4)
+![Animated orbit around the reconstructed figurine scene in the viewer, showing three small metal figurines on a wooden table.](docs/assets/demo/viewer-orbit-preview.gif)
 
-*Viewer orbit around the reconstruction described below
-([play the 16 s video](docs/assets/demo/viewer-orbit.mp4)). The video was assembled from viewer
-frames captured one at a time after each camera step, not recorded in real time,
-so its playback rate does not represent viewer performance. The far background
-was never photographed and appears smeared.*
+[Watch the full 16 s orbit (MP4, higher quality)](docs/assets/demo/viewer-orbit.mp4)
+
+*Viewer orbit around the reconstruction described below. The GIF is the first 6 s of
+the orbit at 12 fps with a reduced colour palette. The video was assembled from viewer
+frames captured one at a time after each camera step, not recorded in real time, so
+the playback rate of either file does not represent viewer performance. The far
+background was never photographed and appears smeared.*
 
 ![Workflow: check the system, import photos, estimate cameras, train Gaussians, compare views, then explore and export.](docs/assets/workflow.svg)
 
