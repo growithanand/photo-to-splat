@@ -10,6 +10,14 @@ COLMAP, Nerfstudio and gsplat do the reconstruction. This project does not
 reimplement their algorithms. Its own work is the integration, data handling and
 reliability layer described under [engineering](#engineering-contributions).
 
+[![Orbit around the reconstructed figurine scene in the viewer. Select to play the 16 second video.](docs/assets/demo/viewer-orbit-frame.jpg)](docs/assets/demo/viewer-orbit.mp4)
+
+*Viewer orbit around the reconstruction described below
+([play the 16 s video](docs/assets/demo/viewer-orbit.mp4)). The video was assembled from viewer
+frames captured one at a time after each camera step, not recorded in real time,
+so its playback rate does not represent viewer performance. The far background
+was never photographed and appears smeared.*
+
 ![Workflow: check the system, import photos, estimate cameras, train Gaussians, compare views, then explore and export.](docs/assets/workflow.svg)
 
 The welcome page plays a [synthetic example](frontend/public/demo.mp4): a
@@ -20,9 +28,10 @@ viewer speed. Your own photos and reconstructions stay on your computer.
 
 ## Results
 
-One earlier reconstruction of a private indoor capture is the main evidence for
-the pipeline. The 131 phone photos show a small metal object on a table and are not
-published here.
+One earlier reconstruction of the author's indoor capture is the main evidence for
+the pipeline: 131 phone photos of three small metal figurines on a table. The full
+photo set is not published. Three held-out views, with their renders, are shown below;
+the [image provenance](docs/assets/demo/README.md) lists their origin.
 
 | | |
 |---|---|
@@ -38,6 +47,19 @@ published here.
 
 The run used the [tested system](docs/verification.md). Per-stage timings and the
 source of each figure are in [verification](docs/verification.md#saved-reconstruction-131-photos).
+
+Held-out photos (left) beside images rendered from the model at the same camera
+poses (right). Views 1, 6 and 11 of the 11 were chosen before the results were
+inspected, and the renders are unretouched.
+
+![Held-out view 1: reference photo and model render.](docs/assets/demo/heldout-view-01.jpg)
+![Held-out view 6: reference photo and model render.](docs/assets/demo/heldout-view-06.jpg)
+![Held-out view 11: reference photo and model render.](docs/assets/demo/heldout-view-11.jpg)
+
+The saved run as shown by the current interface, which reopened the saved
+checkpoint without retraining:
+
+![Completed run page with reference and rendered views, image quality scores and camera estimation statistics.](docs/assets/demo/completed-run-page.jpg)
 
 How to read these numbers:
 
@@ -206,8 +228,9 @@ Only developers who change the frontend need Node.js and pnpm.
 [Interface checks](docs/usability.md) · [Docker](docs/docker.md) ·
 [Troubleshooting](docs/troubleshooting.md) · [Verification](docs/verification.md)
 
-Application code is released under the [MIT licence](LICENSE). Dependencies keep
-their own licences. The repository excludes personal photos, workspaces, large
+Application code is released under the [MIT licence](LICENSE). The demonstration
+images and video are not covered by it; see their [provenance](docs/assets/demo/README.md).
+Dependencies keep their own licences. The repository excludes the full photo set, workspaces, large
 checkpoints and exports; review local paths and photo names in manifests before
 sharing them.
 

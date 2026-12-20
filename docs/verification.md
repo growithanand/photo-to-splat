@@ -107,7 +107,8 @@ Provenance and limits:
 - COLMAP used all 131 photos for camera estimation. The metrics measure how well
   held-out photos are reproduced, not fully independent camera estimation. Test
   views sit between training views and the metrics include the background.
-- The photographs are private and are not in this repository.
+- The full photo set is not in this repository. Three held-out views and their
+  renders are published as README images; see [image provenance](assets/demo/README.md).
 - Demonstration frames from the viewer were captured one at a time after each
   camera step, then encoded. Their playback rate says nothing about the viewer's
   frame rate.
