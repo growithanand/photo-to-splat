@@ -31,7 +31,7 @@ viewer speed. Your own photos and reconstructions stay on your computer.
 ## Results
 
 One earlier reconstruction of the author's indoor capture is the main evidence for
-the pipeline: 131 phone photos of three small metal figurines on a table. The full
+the pipeline: 131 photos of three small metal figurines on a table. The full
 photo set is not published. Three held-out views, with their renders, are shown below;
 the [image provenance](docs/assets/demo/README.md) lists their origin.
 
@@ -230,11 +230,11 @@ Only developers who change the frontend need Node.js and pnpm.
 [Interface checks](docs/usability.md) · [Docker](docs/docker.md) ·
 [Troubleshooting](docs/troubleshooting.md) · [Verification](docs/verification.md)
 
-Application code is released under the [MIT licence](LICENSE). The demonstration
-images and video are not covered by it; see their [provenance](docs/assets/demo/README.md).
-Dependencies keep their own licences. The repository excludes the full photo set, workspaces, large
-checkpoints and exports; review local paths and photo names in manifests before
-sharing them.
+Application source code is released under the [MIT licence](LICENSE). The original
+demonstration images and video are all rights reserved, with no reuse licence granted;
+see their [provenance](docs/assets/demo/README.md). Dependencies keep their own
+licences. The repository excludes the full photo set, workspaces, large checkpoints
+and exports; review local paths and photo names in manifests before sharing them.
 
 Photo to Splat relies on these projects and does not claim their work:
 [COLMAP](https://colmap.github.io/) for structure from motion,

@@ -12,10 +12,9 @@ These files illustrate the 131-photo reconstruction described in the
 
 ## Origin
 
-- The photographs were taken by the repository owner with a phone: 131 JPEGs of three
-  small metal figurines on a wooden table, indoors, on 19 November 2026. Only the three
-  held-out photos shown in the comparisons are published, downscaled to 1600 px wide,
-  with metadata removed.
+- The photographs were taken by the repository owner: 131 JPEGs of three small metal
+  figurines on a wooden table, indoors. Only the three held-out photos shown in the
+  comparisons are published, downscaled to 1600 px wide, with metadata removed.
 - The reconstruction is the run of 26 November 2026 described in the README. It was not
   retrained for these images. The application commit that produced it was not recorded.
 - The renders come from that run's evaluation step (`ns-eval`) and are shown unretouched,
@@ -32,5 +31,7 @@ These files illustrate the 131-photo reconstruction described in the
 
 ## Licence
 
-The MIT licence covers the application code only. These images and the video are the
-repository owner's work and are not licensed for reuse unless a licence is stated here.
+Application source code: MIT licence.
+
+The original demonstration images and video in this folder: all rights reserved. No
+reuse licence is granted.
