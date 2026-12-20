@@ -12,7 +12,7 @@ The Dockerfile and Compose files live in this repository. The GPU image packages
 the same native and Python locks used by the local installer. Host drivers and
 GPU access remain prerequisites.
 
-The [uv setup](../README.md#run-locally-with-uv) is the recommended delivery route.
+The [uv setup](../README.md#quick-start) is the recommended delivery route.
 Use Docker if you prefer a container and already have working Docker GPU access.
 Its large image and build caches require additional storage.
 

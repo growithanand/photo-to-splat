@@ -123,3 +123,63 @@ Linux volume is full.
 Allow roughly 15–30 GB for tools/caches, plus scene data. The scene estimate uses
 source bytes, resized pixel counts, and a checkpoint allowance. Gaussian growth
 depends on the capture; the upper estimate is not a cap or disk reservation.
+
+## Requirements in detail
+
+Memory use depends on image resolution, photo count, Gaussian growth, and other
+programs using the GPU. The RAM allowance is a planning guide. Start with a small
+capture and run the GPU execution test before a larger reconstruction.
+
+The training profile pins **PyTorch 2.7.1 + CUDA 12.8**, **Nerfstudio 1.1.5**,
+**gsplat 1.4.0**, and GPU-enabled **COLMAP 3.13.0 / CUDA 12.9**. The NVIDIA driver
+must support the selected runtimes, including COLMAP's 12.9 build. Use your
+vendor-supported driver. The CUDA version shown by `nvidia-smi` describes the
+driver's capability; the development toolkit is installed separately.
+
+AMD, Intel integrated GPUs, Apple Silicon, CPU-only Gaussian training, native
+Windows GPU training without WSL, multi-GPU execution, and managed cloud jobs
+are currently unsupported for training. Photo import and review remain available
+without a supported training GPU.
+
+## Installed layout
+
+The managed install keeps native tools and Python packages in separate
+environments. Open **Computer & setup** to see what is detected, install what is
+missing, and reuse what is already present:
+
+```text
+System (you manage)
+  NVIDIA driver; WSL2 on Windows
+Repository .venv (uv)
+  FastAPI, image import, CLI, queue, frontend hosting
+Linux ~/.local/share/photo-to-splat/
+  native/   CUDA 12.8 toolkit, compatible compiler, native runtime libraries
+  sfm/      COLMAP and its native dependencies
+  train/    uv-locked Python 3.11, PyTorch, Nerfstudio, gsplat
+  mamba/    native-package cache
+```
+
+The dashboard does not import torch. Micromamba manages native tools, while uv
+manages Python packages. The NVIDIA driver stays installed at system level;
+the isolated toolkit and compiler build gsplat extensions when needed.
+
+## Your own environments, bootstrap and maintenance
+
+To use an existing environment, open **Advanced / maintenance → Use your own
+environments** and enter its Linux prefix directory. Leave the fields blank for
+managed setup. These fields take environment directories, rather than individual
+executables or Windows `.venv` paths.
+
+After setup, choose **Verify GPU execution**. First execution can compile kernels
+and take several minutes. Success means a real Gaussian image was rendered and
+differentiated on the GPU. The native bootstrap can also be run inside Linux:
+
+```bash
+bash src/photosplat/setup-runtime.sh
+```
+
+**Advanced / maintenance** contains custom runtime settings, logs, and an
+explicit **Repair managed tools** flow. Repair may download packages; it reuses
+existing native environments and synchronizes the locked Python profile. Custom
+environment paths are never silently replaced by managed setup. Storage warnings
+lead to workspace storage, rather than suggesting reinstallation.

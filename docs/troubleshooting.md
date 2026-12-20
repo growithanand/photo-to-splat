@@ -41,7 +41,9 @@ until their ownership can be established. Do not delete the affected scene folde
 as a way to clear the warning.
 
 After a server crash, setup or verification may still be running under its
-supervisor. Reopen the same workspace and use **Stop background task** if needed.
+supervisor, and a reconstruction worker may still be running. A run that shows
+"A previous worker is still active" must be stopped from its page before it can
+be resumed. Reopen the same workspace and use **Stop background task** if needed.
 Do not remove `.background-task.json` or lock files to bypass a live task. If the
 supervisor and launch identity cannot be recovered, inspect the process list and
 logs before recovering that record; automatic cleanup refuses ambiguous owners.

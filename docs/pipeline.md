@@ -118,8 +118,12 @@ prepared hashes, recorded camera artifacts, and training versions when available
 Different inputs/settings should create a new run.
 
 Training restarts from its latest checkpoint; work since that save can be lost.
-A crashed server's still-running managed child must be stopped before competing
-work starts. The browser polls state and does not own the job. Keep the application
+If the server crashes while a reconstruction is running, the run record keeps the
+worker's identity. On restart a surviving worker keeps the run reserved, with a
+message to stop it before resuming. **Stop** terminates it only when its identity
+is verified; once it has exited the run becomes interrupted and can be resumed.
+Records from earlier versions hold only a PID and are matched by their launcher
+command line. The browser polls state and does not own the job. Keep the application
 terminal alive; stopping it interrupts its worker. Workspaces have independent
 queues, so multiple app instances can still compete for one GPU.
 

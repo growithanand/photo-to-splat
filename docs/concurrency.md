@@ -35,7 +35,10 @@ Setup and verification use a supervisor process, with a durable reservation in
 `.background-task.json` during the lock handoff. The supervisor owns the external
 tool, compute lock, and final result. A server crash does not free the device for
 another managed task. On restart the app discovers that task; its stop control
-uses the saved process identity, including creation time. Normal shutdown requests
+uses the saved process identity, including creation time. Process identity is the PID plus creation time, with the boot ID on Linux. A process
+that cannot be inspected is reported as unknown rather than dead: the app keeps the
+reservation and refuses to terminate it, because only a verified identity proves
+the PID still belongs to the recorded task. Normal shutdown requests
 a stop and waits; slow cleanup stays supervised and reserved. Completed task
 results are retained under `.background-results/` so a late observer cannot read
 the result of a newer task by mistake.

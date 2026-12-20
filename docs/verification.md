@@ -7,10 +7,11 @@ GPU checks and reconstruction results were recorded separately on the system bel
 
 | Check | Result |
 |---|---|
-| Backend tests | 75 passing on Linux/WSL; 73 passing and 2 Linux-only repair tests skipped on Windows |
-| Frontend tests | 46 passing |
+| Backend tests | 117 passing on Linux/WSL; 111 passing and 6 Linux-only tests skipped on Windows (checked 20 December 2026 at commit `a218fe4`) |
+| Frontend tests | 126 passing |
 | TypeScript and frontend build | Passing |
 | Python lint | Passing |
+| GitHub Actions | Backend (Ubuntu and Windows), frontend and container-build jobs pass for `a218fe4` |
 | Wheel and source distribution | Built with the UI and runtime locks; local workspace files excluded |
 | Dependency advisory scans | No known findings in the lightweight app environment or frontend lockfile at the time of the check |
 | Container delivery | UI/import/restart checks, GPU execution, and photo-to-export reconstruction pass; details below |
@@ -19,7 +20,8 @@ The tests cover photo imports, duplicate detection, input hashes, run recovery,
 workspace changes, concurrent requests, viewer controls, Trash, and setup state.
 Process tests use real CPU children to exercise shutdown, supervisor failure,
 restart discovery, the reservation handoff, timeout cleanup, and durable GPU test
-results. Fake native tools exercise package reconciliation and failed post-repair
+results. Further tests cover a reconstruction worker that outlives the app, a
+recorded process that cannot be inspected, and PID reuse; they launch no GPU work. Fake native tools exercise package reconciliation and failed post-repair
 probes without installing CUDA. Recovery tests cover damaged records, natural
 capture ordering, and palette/RGBA transparency. Wheel smoke tests run from
 outside the checkout. The advisory checks above do not cover the optional GPU
@@ -74,6 +76,42 @@ Recovery was checked after failed camera-tool detection and an interrupted setup
 Those checks led to fixes for COLMAP help printed to stderr, compiler exports
 during package builds, and selection of an incomplete CUDA toolkit.
 
+## Saved reconstruction: 131 photos
+
+An earlier completed run (26 November 2026) is the main result shown in the
+README. Its figures below come from the run's `record.json`, `camera-report.json`,
+`metrics.json`, stage logs and exported PLY.
+
+| Measurement | Result |
+|---|---|
+| Photos / registered cameras / models | 131 / 131 / 1 |
+| Sparse points | 88,647 |
+| Reprojection error | 1.02 px mean, 0.944 px median |
+| Mean track length | 8.77 (median 5) |
+| Settings | 30,000 steps, 1600 px maximum edge, exhaustive matching, automatic camera mode, seed 42 |
+| Train / validation / test split | 109 / 11 / 11 photos |
+| Gaussians / PLY export | 370,319 / 87.6 MiB (91,840,705 bytes) |
+| Held-out PSNR / SSIM / LPIPS | 27.17 dB / 0.881 / 0.210 (11 test views) |
+| Total time | 30 min 42 s |
+| Camera estimation | 7 min 36 s (features 35 s, matching 80 s, mapper 5 min 41 s) |
+| Training | 21 min 32 s |
+
+Provenance and limits:
+
+- The run record does not store the application commit that produced it. The
+  results are the saved output of that run.
+- On 20 December 2026 the saved checkpoint was copied to an isolated workspace,
+  opened in the viewer of commit `a218fe4` and rendered on the GPU system above.
+  No training, COLMAP, evaluation or export was repeated, and the original
+  workspace was hashed before and after to confirm that it was unchanged.
+- COLMAP used all 131 photos for camera estimation. The metrics measure how well
+  held-out photos are reproduced, not fully independent camera estimation. Test
+  views sit between training views and the metrics include the background.
+- The photographs are private and are not in this repository.
+- Demonstration frames from the viewer were captured one at a time after each
+  camera step, then encoded. Their playback rate says nothing about the viewer's
+  frame rate.
+
 ## Container verification
 
 The Docker route was checked on 27 November 2026 using Docker Desktop 29.8.2,
@@ -105,6 +143,13 @@ GPU system; it does not resolve the longer-session limitation below.
 - A CUDA launch error occurred in a viewer render thread during follow-up use on
   26 November 2026. Its cause is unresolved. The small GPU test can pass while a
   longer viewer session still fails; keep the viewer log when reporting this.
+- Process supervision is best effort. A recorded process is identified by its
+  PID and creation time (plus the boot ID on Linux), and the app terminates a
+  process only when that identity is verified. If the process cannot be inspected
+  the app keeps the workspace reserved and refuses automatic termination; the user
+  must resolve it. A crash between launching a reconstruction process and recording
+  it can leave an untracked process. Descendants that outlive the recorded process
+  are not tracked, and records written by earlier versions identify only a PID.
 - CI runs application tests without CUDA. It does not validate GPU training or
   the driver/toolkit combination on another system.
 - Changing torch, gsplat, Nerfstudio, or native tools requires checking camera
