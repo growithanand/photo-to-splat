@@ -106,7 +106,7 @@ maps each stage to its code and output files.
   Resume checks the inputs and recorded versions again and refuses a mismatch.
 - **Stage gates.** Registration ratio, pose validity and cloud size are checked
   before training, so a weak camera model fails early instead of after hours of GPU work.
-- **Honest evaluation.** Held-out views are explicit lists, and the interface
+- **Explicit evaluation split.** Held-out views are explicit lists, and the interface
   states that cameras were estimated from the full capture.
 - **GPU verification.** Setup renders a Gaussian image and differentiates through it.
   The result is saved with an environment fingerprint and reused only while the
@@ -189,9 +189,8 @@ Last checked 20 December 2026 at commit `a218fe4`, without CUDA:
 Tests cover imports, hashing, orientation, concurrent requests, tampering, recovery,
 Trash and process supervision, with real CPU child processes and temporary
 workspaces. CPU CI cannot show GPU compatibility. The GPU test, the 131-photo
-result above, and the Docker run were recorded on one system. No new GPU
-reconstruction accompanies this documentation update; the saved checkpoint was
-only reopened and rendered. Full record: [verification](docs/verification.md).
+result above, and the Docker run were recorded on one system. The saved
+checkpoint shown above was reopened and rendered, not retrained. Full record: [verification](docs/verification.md).
 
 ```bash
 uv sync --locked
