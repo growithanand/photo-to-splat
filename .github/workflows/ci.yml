@@ -35,10 +35,11 @@ jobs:
         shell: bash
         run: |
           uv export --locked --no-dev --no-emit-project --no-hashes -o "$RUNNER_TEMP/photosplat-requirements.txt"
-          # Temporary exception for one advisory, with no fixed Pillow release yet.
-          # GHSA-rr9w-vmjp-9cg9 affects PIL.ImageMath, which this project never uses
-          # (tests/test_dependency_exceptions.py). Review by 2027-01-05, and remove this
-          # flag when Pillow publishes a fixed release. See docs/verification.md.
+          # Temporary exception for one advisory. Pillow names 13.1.0 as the patched
+          # version, but it is not on PyPI yet. GHSA-rr9w-vmjp-9cg9 affects PIL.ImageMath,
+          # which this project never uses (tests/test_dependency_exceptions.py). Review by
+          # 2027-01-05, and remove this flag once Pillow 13.1.0 or later is locked.
+          # See docs/verification.md.
           uv tool run --from pip-audit==2.9.0 pip-audit --disable-pip --no-deps --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r "$RUNNER_TEMP/photosplat-requirements.txt"
   frontend:
     runs-on: ubuntu-latest
