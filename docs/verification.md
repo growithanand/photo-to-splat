@@ -13,7 +13,7 @@ GPU checks and reconstruction results were recorded separately on the system bel
 | Python lint | Passing |
 | GitHub Actions | Backend (Ubuntu and Windows), frontend and container-build jobs pass for `a218fe4` |
 | Wheel and source distribution | Built with the UI and runtime locks; local workspace files excluded |
-| Dependency advisory scans | No known findings in the lightweight app environment or frontend lockfile at the time of the check |
+| Dependency advisory scans | Frontend lockfile: no known findings (checked 22 December 2026). App environment: one open Pillow advisory, GHSA-rr9w-vmjp-9cg9, with no fixed release; see "Known limits" |
 | Container delivery | UI/import/restart checks, GPU execution, and photo-to-export reconstruction pass; details below |
 
 The tests cover photo imports, duplicate detection, input hashes, run recovery,
@@ -151,6 +151,16 @@ GPU system; it does not resolve the longer-session limitation below.
   must resolve it. A crash between launching a reconstruction process and recording
   it can leave an untracked process. Descendants that outlive the recorded process
   are not tracked, and records written by earlier versions identify only a PID.
+- **Open advisory: Pillow GHSA-rr9w-vmjp-9cg9** (moderate, found 22 December 2026).
+  `PIL.ImageMath` integer divide and modulo can crash the process when a mode-`I`
+  image holding `INT32_MIN` meets a `-1` operand. No fixed release exists: 13.0.0, the
+  latest, is the last affected version. The application is not exposed, because nothing
+  uses `ImageMath`. It imports only `Image` and `ImageOps`, no other package in the app
+  or training environments references it, and Pillow itself does not call it outside its
+  own module. A test (`tests/test_dependency_exceptions.py`) fails if project code starts
+  using it. CI therefore ignores this one advisory ID in the app dependency audit. Review
+  by 5 January 2027, and remove the `--ignore-vuln` flag in `.github/workflows/ci.yml` as soon
+  as a fixed Pillow release is available. Other advisories still fail the audit.
 - CI runs application tests without CUDA. It does not validate GPU training or
   the driver/toolkit combination on another system.
 - Changing torch, gsplat, Nerfstudio, or native tools requires checking camera
