@@ -7,11 +7,11 @@ GPU checks and reconstruction results were recorded separately on the system bel
 
 | Check | Result |
 |---|---|
-| Backend tests | 117 passing on Linux/WSL; 111 passing and 6 Linux-only tests skipped on Windows (checked 20 December 2026 at commit `a218fe4`) |
+| Backend tests | 118 passing on Linux/WSL; 112 passing and 6 Linux-only tests skipped on Windows (checked 23 December 2026 at commit `138c278`) |
 | Frontend tests | 126 passing |
 | TypeScript and frontend build | Passing |
 | Python lint | Passing |
-| GitHub Actions | Backend (Ubuntu and Windows), frontend and container-build jobs pass for `a218fe4` |
+| GitHub Actions | Backend (Ubuntu and Windows), frontend and container-build jobs pass for `138c278` |
 | Wheel and source distribution | Built with the UI and runtime locks; local workspace files excluded |
 | Dependency advisory scans | Frontend lockfile: no known findings (checked 22 December 2026). App environment: one open Pillow advisory, GHSA-rr9w-vmjp-9cg9, patched upstream in 13.1.0 but not yet on PyPI; see "Known limits" |
 | Container delivery | UI/import/restart checks, GPU execution, and photo-to-export reconstruction pass; details below |

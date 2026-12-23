@@ -1,14 +1,15 @@
 # Photo to Splat
 
-A local studio that turns overlapping photos into a 3D Gaussian splat scene. It
-orchestrates COLMAP for camera estimation and Nerfstudio's Splatfacto (built on
-gsplat) for training, and adds the application around them: system checks, photo
-import, immutable runs, one-job-at-a-time GPU coordination, interruption
-recovery, held-out comparisons and PLY export.
+**Turn a set of overlapping photos into a 3D scene you can orbit, on your own computer.**
 
-COLMAP, Nerfstudio and gsplat do the reconstruction. This project does not
-reimplement their algorithms. Its own work is the integration, data handling and
-reliability layer described under [engineering](#engineering-contributions).
+[![CI](https://github.com/growithanand/photo-to-splat/actions/workflows/ci.yml/badge.svg)](https://github.com/growithanand/photo-to-splat/actions/workflows/ci.yml)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
+Photo to Splat is a local web app for 3D Gaussian splatting. You import photos of
+a still subject, and it works out where each photo was taken, trains a 3D model
+from them, checks the model against photos it did not train on, and lets you
+view and export the result. Everything runs on your machine, and your photos
+never leave it.
 
 ![Animated orbit around the reconstructed figurine scene in the viewer, showing three small metal figurines on a wooden table.](docs/assets/demo/viewer-orbit-preview.gif)
 
@@ -20,18 +21,31 @@ frames captured one at a time after each camera step, not recorded in real time,
 the playback rate of either file does not represent viewer performance. The far
 background was never photographed and appears smeared.*
 
+## At a glance
+
+- **Input:** 80–200 sharp, overlapping photos of a still subject.
+- **Output:** a Gaussian splat scene you can view in the app and export as a PLY file.
+- **Result shown here:** 131 photos reconstructed with all 131 cameras registered,
+  scored on 11 held-out views (PSNR 27.17 dB). See [Results](#results).
+- **Needs:** an NVIDIA GPU. Windows reaches it through WSL2, and Linux runs it
+  directly. See [supported environments](#supported-environments).
+- **What is original here:** the application around the reconstruction tools:
+  checks, run records, recovery, safe deletion and evaluation. COLMAP, Nerfstudio
+  and gsplat do the reconstruction itself, and this project does not reimplement
+  their algorithms. See [engineering contributions](#engineering-contributions).
+
 ![Workflow: check the system, import photos, estimate cameras, train Gaussians, compare views, then explore and export.](docs/assets/workflow.svg)
 
 The welcome page plays a [synthetic example](frontend/public/demo.mp4): a
 procedural owl scene trained with Splatfacto and rendered frame by frame, with
 provenance in [`demo.provenance.json`](frontend/public/demo.provenance.json).
 Because the frames were rendered offline, its playback rate says nothing about
-viewer speed. Your own photos and reconstructions stay on your computer.
+viewer speed.
 
 ## Results
 
-One earlier reconstruction of the author's indoor capture is the main evidence for
-the pipeline: 131 photos of three small metal figurines on a table. The full
+The main evidence for the pipeline is one earlier reconstruction of the author's
+indoor capture: 131 photos of three small metal figurines on a table. The full
 photo set is not published. Three held-out views, with their renders, are shown below;
 the [image provenance](docs/assets/demo/README.md) lists their origin.
 
@@ -177,14 +191,14 @@ GPU image from source (60–100 GB of disk, no prebuilt image) is described in t
 
 ## Testing and verification
 
-Last checked 20 December 2026 at commit `a218fe4`, without CUDA:
+Last checked 23 December 2026 at commit `138c278`, without CUDA:
 
 | Check | Result |
 |---|---|
-| Backend tests | 117 passed on Linux/WSL; 111 passed, 6 Linux-only skipped on Windows |
+| Backend tests | 118 passed on Linux/WSL; 112 passed, 6 Linux-only skipped on Windows |
 | Frontend tests | 126 passed |
 | Lint and type check | Ruff and TypeScript pass |
-| GitHub Actions | Backend (Ubuntu, Windows), frontend and container build pass |
+| GitHub Actions | Backend (Ubuntu, Windows), frontend and container build pass, including dependency audits |
 
 Tests cover imports, hashing, orientation, concurrent requests, tampering, recovery,
 Trash and process supervision, with real CPU child processes and temporary
